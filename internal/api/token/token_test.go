@@ -95,4 +95,8 @@ func TestFromContext(t *testing.T) {
 	assert.Equal(t, userId, *retrievedClaims.Id)
 	assert.Equal(t, userEmail, *retrievedClaims.Email)
 	assert.Equal(t, "Jane Doe", retrievedClaims.Name)
+
+	// Missing token in context returns nil instead of panicking
+	emptyCtx := e.NewContext(req, rec)
+	assert.Nil(t, FromContext(emptyCtx))
 }

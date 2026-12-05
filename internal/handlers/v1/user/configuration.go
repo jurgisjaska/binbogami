@@ -6,7 +6,6 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/jurgisjaska/binbogami/internal/api"
 	um "github.com/jurgisjaska/binbogami/internal/api/models/user"
-	"github.com/jurgisjaska/binbogami/internal/api/token"
 	ud "github.com/jurgisjaska/binbogami/internal/database/user/configuration"
 	v1 "github.com/jurgisjaska/binbogami/internal/handlers/v1"
 	"github.com/labstack/echo/v5"
@@ -36,11 +35,11 @@ func (h *Configuration) set(c *echo.Context) error {
 		return c.JSON(http.StatusBadRequest, api.Errors("incorrect user configuration data", err.Error()))
 	}
 
-	claims := token.FromContext(c)
-	if claims.Id == nil {
-		return c.JSON(http.StatusBadRequest, api.Error(v1.ErrorToken))
+	userID, err := v1.UserID(c)
+	if err != nil {
+		return c.JSON(http.StatusUnauthorized, api.Error(v1.ErrorToken))
 	}
-	request.UserId = *claims.Id
+	request.UserId = userID
 
 	entity, err := h.repository.Upsert(request)
 	if err != nil {
