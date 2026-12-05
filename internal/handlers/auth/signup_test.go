@@ -158,6 +158,7 @@ func TestSignup(t *testing.T) {
 		expectInBody         []string
 		checkUserConfirmed   bool
 		expectedAssignedRole int
+		expectedPosition     *string
 		checkInvitationUser  *uuid.UUID
 		expectToken          bool
 	}{
@@ -232,6 +233,23 @@ func TestSignup(t *testing.T) {
 			failUserCreate: true,
 			expectedStatus: http.StatusInternalServerError,
 			expectInBody:   []string{"internal server error"},
+		},
+		{
+			name:           "Short position (< 3 chars)",
+			contentType:    echo.MIMEApplicationJSON,
+			payload:        `{"email":"george.hammond@sgc.example.com","password":"password123","repeated_password":"password123","name":"George","surname":"Hammond","position":"MG"}`,
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectInBody:   []string{"error encountered during data validation"},
+		},
+		{
+			name:                 "Successful signup with position",
+			contentType:          echo.MIMEApplicationJSON,
+			payload:              `{"email":"jonas.quinn.new@sgc.example.com","password":"password123","repeated_password":"password123","name":"Jonas","surname":"Quinn","position":"Archaeologist"}`,
+			expectedStatus:       http.StatusOK,
+			expectInBody:         []string{"success", "jonas.quinn.new@sgc.example.com", "Archaeologist"},
+			expectedAssignedRole: user.RoleDefault,
+			expectedPosition:     new("Archaeologist"),
+			expectToken:          false,
 		},
 		{
 			name:                 "Successful signup without invitation (unconfirmed, no token)",
@@ -322,6 +340,10 @@ func TestSignup(t *testing.T) {
 				}
 				if tt.expectedAssignedRole != 0 {
 					assert.Equal(t, tt.expectedAssignedRole, createdUser.Role)
+				}
+				if tt.expectedPosition != nil {
+					require.NotNil(t, createdUser.Position)
+					assert.Equal(t, *tt.expectedPosition, *createdUser.Position)
 				}
 				if tt.checkInvitationUser != nil {
 					assert.Equal(t, createdUser.Id, *tt.checkInvitationUser)
