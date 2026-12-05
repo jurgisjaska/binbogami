@@ -6,20 +6,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jurgisjaska/binbogami/internal"
 	"github.com/stretchr/testify/assert"
-	"gopkg.in/gomail.v2"
+	"github.com/stretchr/testify/require"
 )
 
-func TestCreateResetPassword(t *testing.T) {
-	var dialer *gomail.Dialer
-	var config *internal.Config
-
-	result := CreateResetPassword(dialer, config)
-
-	assert.Equal(t, dialer, result.d)
-	assert.Equal(t, config, result.c)
-}
-
-func TestResetPassword_CreateMessage(t *testing.T) {
+func TestMailer_RenderResetPassword(t *testing.T) {
 	tests := []struct {
 		name     string
 		userName string
@@ -33,7 +23,7 @@ func TestResetPassword_CreateMessage(t *testing.T) {
 			wantSub: []string{
 				"Dear Jonas Quinn,",
 				"http://localhost:8080/reset-password/00000000-0000-0000-0000-000000000001",
-				"logo.png",
+				"cid:logo.png",
 				"Reset Your Password",
 				"#206bc4",
 			},
@@ -42,7 +32,7 @@ func TestResetPassword_CreateMessage(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc := &ResetPassword{
+			svc := &Mailer{
 				c: &internal.Config{
 					Web: &internal.URI{
 						Hostname: "localhost",
@@ -51,8 +41,8 @@ func TestResetPassword_CreateMessage(t *testing.T) {
 				},
 			}
 
-			msg, err := svc.createMessage(tt.userName, &tt.id)
-			assert.NoError(t, err)
+			msg, err := svc.renderResetPassword(tt.userName, &tt.id)
+			require.NoError(t, err)
 			for _, sub := range tt.wantSub {
 				assert.Contains(t, msg, sub)
 			}
