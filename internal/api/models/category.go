@@ -5,10 +5,10 @@ import (
 )
 
 type Category struct {
-	Name        string  `validate:"required,gte=3,lt=128" json:"name"`
+	Name        string  `validate:"required,gte=3,lte=128" json:"name"`
 	Description *string `json:"description"`
-	Color       *string `json:"color"`
-	Icon        *string `json:"icon"`
+	Color       *string `validate:"omitempty,hexcolor,max=7" json:"color"`
+	Icon        *string `validate:"omitempty,max=64" json:"icon"`
 
-	CreatedBy *uuid.UUID
+	CreatedBy *uuid.UUID `json:"-"`
 }

@@ -47,7 +47,15 @@ func CreateJWTConfig(key string) echojwt.Config {
 	}
 }
 
+// FromContext extracts JWT claims from the Echo context, returning nil if missing or invalid.
 func FromContext(c *echo.Context) *Claims {
-	token := c.Get("user").(*jwt.Token)
-	return token.Claims.(*Claims)
+	t, ok := c.Get("user").(*jwt.Token)
+	if !ok || t == nil {
+		return nil
+	}
+	claims, ok := t.Claims.(*Claims)
+	if !ok {
+		return nil
+	}
+	return claims
 }

@@ -150,7 +150,9 @@ func TestUserActive(t *testing.T) {
 				err:  tt.mockErr,
 			}
 
+			var capturedUser *user.User
 			handler := UserActive(repo)(func(c *echo.Context) error {
+				capturedUser = ActiveUserFromContext(c)
 				return c.String(http.StatusOK, "ok")
 			})
 
@@ -159,8 +161,26 @@ func TestUserActive(t *testing.T) {
 
 			assert.Equal(t, tt.expectedStatus, rec.Code)
 			assert.Contains(t, rec.Body.String(), tt.expectedBody)
+			if tt.expectedStatus == http.StatusOK {
+				assert.Equal(t, tt.mockUser, capturedUser)
+			} else {
+				assert.Nil(t, capturedUser)
+			}
 		})
 	}
+}
+
+func TestActiveUserFromContext(t *testing.T) {
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	assert.Nil(t, ActiveUserFromContext(c))
+
+	u := &user.User{Id: uuid.New(), Email: "jack.oneil@sgc.example.com"}
+	c.Set(ContextKeyActiveUser, u)
+	assert.Equal(t, u, ActiveUserFromContext(c))
 }
 
 func TestCreateUserActive(t *testing.T) {
