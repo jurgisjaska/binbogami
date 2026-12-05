@@ -13,6 +13,6 @@ type (
 	}
 
 	ConfigurationResponse struct {
-		Configuration interface{} `json:"configuration"`
+		Configuration any `json:"configuration"`
 	}
 )

@@ -2,7 +2,6 @@ package entry
 
 import (
 	"fmt"
-	"log"
 	"time"
 
 	"github.com/Masterminds/squirrel"
@@ -76,7 +75,6 @@ func (r *Repository) FindMany(request *api.Request, filter *database.Filter) (*E
 	}
 
 	query, args, err := q.Limit(uint64(request.Limit)).Offset(uint64(request.Offset())).ToSql()
-	log.Println(query)
 	if err != nil {
 		return nil, 0, err
 	}

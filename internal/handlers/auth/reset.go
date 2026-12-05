@@ -26,8 +26,7 @@ func (h *Auth) openReset(c *echo.Context) error {
 	}
 
 	if entity.OpenedAt == nil {
-		n := time.Now()
-		entity.OpenedAt = &n
+		entity.OpenedAt = new(time.Now())
 		err = h.user.passwordReset.Update(entity)
 		if err != nil {
 			h.auditlog.Warn("password reset open error: failed to update token", "error", err.Error())
@@ -84,8 +83,7 @@ func (h *Auth) reset(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, api.Errors(internalError, err.Error()))
 	}
 
-	n := time.Now()
-	entity.ExpireAt = n
+	entity.ExpireAt = time.Now()
 	err = h.user.passwordReset.Update(entity)
 	if err != nil {
 		h.auditlog.Error("password reset error: failed to update token", "error", err.Error(), "token", request.Token)

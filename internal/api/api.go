@@ -24,7 +24,7 @@ type (
 	// Response represents the structure for the response.
 	Response struct {
 		Status   string           `json:"status"`
-		Data     interface{}      `json:"data,omitempty"`
+		Data     any              `json:"data,omitempty"`
 		Message  string           `json:"message,omitempty"`
 		Metadata ResponseMetadata `json:"metadata"`
 	}
@@ -70,7 +70,13 @@ func CreateRequest(c *echo.Context) *Request {
 		order = defaultOrder
 	}
 
-	return &Request{page, limit, sort, order, search}
+	return &Request{
+		Page:   page,
+		Limit:  limit,
+		Sort:   sort,
+		Order:  order,
+		Search: search,
+	}
 }
 
 // Offset calculates the offset based on the current page and limit.
@@ -79,7 +85,7 @@ func (r *Request) Offset() int {
 }
 
 // @todo all list pages MUST be updated with correct total!
-func Success(data interface{}, req *Request, t ...int) *Response {
+func Success(data any, req *Request, t ...int) *Response {
 	total, pages := totalPages(data, req, t)
 
 	return &Response{
@@ -97,7 +103,7 @@ func Success(data interface{}, req *Request, t ...int) *Response {
 	}
 }
 
-func totalPages(data interface{}, req *Request, t []int) (int, float64) {
+func totalPages(data any, req *Request, t []int) (int, float64) {
 	total := 1
 	if len(t) > 0 && t[0] > 0 {
 		// total is calculated during database operations
@@ -129,7 +135,7 @@ func Error(m string) *Response {
 	}
 }
 
-func Errors(m string, e interface{}) *Response {
+func Errors(m string, e any) *Response {
 	// @todo better validation error responses
 	// verify that errors are from validation
 	// range trough them and build better response

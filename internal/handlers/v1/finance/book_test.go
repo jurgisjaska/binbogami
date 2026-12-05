@@ -2,7 +2,6 @@ package finance
 
 import (
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -135,7 +134,7 @@ func createBookTestFixtures() map[uuid.UUID]*book.Book {
 }
 
 func TestBookIndex(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 
 	tests := []struct {
 		name           string
@@ -212,7 +211,7 @@ func TestBookIndex(t *testing.T) {
 }
 
 func TestBookShow(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 
 	tests := []struct {
 		name           string

@@ -165,16 +165,15 @@ func (h *Book) destroy(c *echo.Context) error {
 		return c.JSON(http.StatusNotFound, api.Error("no books found"))
 	}
 
-	n := time.Now()
 	t := c.QueryParam("type")
 
 	switch t {
 	case destroyClose:
-		entity.ClosedAt = &n
+		entity.ClosedAt = new(time.Now())
 	case destroyDelete:
-		entity.DeletedAt = &n
+		entity.DeletedAt = new(time.Now())
 	default:
-		entity.DeletedAt = &n
+		entity.DeletedAt = new(time.Now())
 	}
 
 	err = h.repository.Update(entity)

@@ -1,9 +1,7 @@
 package queue
 
 import (
-	"context"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"testing"
 
@@ -46,7 +44,7 @@ func TestHandleOCR(t *testing.T) {
 	task, err := CreateOCR("sgc://dhd-symbols.png")
 	require.NoError(t, err)
 
-	q := &Queue{auditlog: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	err = q.ocr(context.Background(), task)
+	q := &Queue{auditlog: slog.New(slog.DiscardHandler)}
+	err = q.ocr(t.Context(), task)
 	assert.NoError(t, err)
 }

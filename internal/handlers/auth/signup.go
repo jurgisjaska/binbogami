@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"crypto/rand"
 	"net/http"
 	"time"
 
@@ -11,7 +12,6 @@ import (
 	"github.com/jurgisjaska/binbogami/internal/database/user"
 	"github.com/jurgisjaska/binbogami/internal/database/user/invitation"
 	"github.com/labstack/echo/v5"
-	"github.com/labstack/gommon/random"
 )
 
 // signup validates signup form data and creates a new user
@@ -41,8 +41,7 @@ func (h *Auth) signup(c *echo.Context) error {
 	if request.Invitation != nil {
 		inv, err = h.invitation.Find(*request.Invitation)
 		if err == nil {
-			n := time.Now()
-			confirmedAt = &n
+			confirmedAt = new(time.Now())
 
 			if inv.Role != nil {
 				role = *inv.Role
@@ -56,7 +55,7 @@ func (h *Auth) signup(c *echo.Context) error {
 		Name:        request.Name,
 		Surname:     request.Surname,
 		Position:    request.Position,
-		Salt:        random.String(16),
+		Salt:        rand.Text()[:16],
 		Role:        role,
 		CreatedAt:   time.Now(),
 		ConfirmedAt: confirmedAt,
@@ -89,8 +88,7 @@ func (h *Auth) signup(c *echo.Context) error {
 	}
 
 	if inv != nil {
-		n := time.Now()
-		inv.DeletedAt = &n
+		inv.DeletedAt = new(time.Now())
 		inv.UserId = &u.Id
 		_ = h.invitation.Update(inv)
 	}

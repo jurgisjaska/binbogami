@@ -12,7 +12,7 @@ type Validator struct {
 
 // Validate validates the given interface 'i' using the configured validator.
 // It returns an error if the validation fails or nil if the validation succeeds.
-func (cv *Validator) Validate(i interface{}) error {
+func (cv *Validator) Validate(i any) error {
 	if err := cv.Validator.Struct(i); err != nil {
 		return err
 	}

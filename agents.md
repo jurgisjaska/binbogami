@@ -1,7 +1,7 @@
 # Agents
 
 ## Project Context
-- **Language**: Go 1.25+ (`go.mod` specifies `go 1.25.0`)
+- **Language**: Go 1.27+ (`go.mod` specifies `go 1.27.4`)
 - **Frameworks**: Labstack Echo v5
 - **Primary database**: MariaDB 12.1+ (`mariadb:12.3` in `compose.yaml`)
 - **Queue & Worker**: Redis 8+ (`redis:8.10-alpine`), Asynq background worker

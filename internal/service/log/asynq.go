@@ -15,11 +15,11 @@ func CreateAsynq(l *slog.Logger) *Asynq {
 	return &Asynq{l: l}
 }
 
-func (a *Asynq) Debug(args ...interface{}) { a.l.Debug(fmt.Sprint(args...)) }
-func (a *Asynq) Info(args ...interface{})  { a.l.Info(fmt.Sprint(args...)) }
-func (a *Asynq) Warn(args ...interface{})  { a.l.Warn(fmt.Sprint(args...)) }
-func (a *Asynq) Error(args ...interface{}) { a.l.Error(fmt.Sprint(args...)) }
-func (a *Asynq) Fatal(args ...interface{}) {
+func (a *Asynq) Debug(args ...any) { a.l.Debug(fmt.Sprint(args...)) }
+func (a *Asynq) Info(args ...any)  { a.l.Info(fmt.Sprint(args...)) }
+func (a *Asynq) Warn(args ...any)  { a.l.Warn(fmt.Sprint(args...)) }
+func (a *Asynq) Error(args ...any) { a.l.Error(fmt.Sprint(args...)) }
+func (a *Asynq) Fatal(args ...any) {
 	a.l.Error(fmt.Sprint(args...))
 	os.Exit(1)
 }

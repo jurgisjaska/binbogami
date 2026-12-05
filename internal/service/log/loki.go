@@ -44,7 +44,7 @@ func (h *Loki) Enabled(_ context.Context, _ slog.Level) bool {
 	return true
 }
 
-func (h *Loki) Handle(_ context.Context, r slog.Record) error {
+func (h *Loki) Handle(ctx context.Context, r slog.Record) error {
 	labels := map[string]string{
 		"level": r.Level.String(),
 	}
@@ -89,7 +89,7 @@ func (h *Loki) Handle(_ context.Context, r slog.Record) error {
 		return err
 	}
 
-	req, err := http.NewRequest(http.MethodPost, h.endpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

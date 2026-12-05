@@ -16,7 +16,7 @@ func TestValidator_Validate(t *testing.T) {
 
 	tt := []struct {
 		name   string
-		in     interface{}
+		in     any
 		hasErr bool
 	}{
 		{

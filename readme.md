@@ -46,7 +46,7 @@ Local infrastructure services run in Docker via [compose.yaml](file:///Users/jur
 
 ### Prerequisites
 
-- [Go](https://go.dev/) 1.25+
+- [Go](https://go.dev/) 1.27+
 - [Docker](https://www.docker.com/) and Docker Compose
 - MySQL/MariaDB client (`mysql` CLI to apply schema and fixtures)
 - (Optional, for `worker` OCR): Tesseract and Leptonica development libraries (e.g. `brew install tesseract leptonica`)

@@ -2,7 +2,6 @@ package finance
 
 import (
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -108,7 +107,7 @@ func createLocationTestFixtures() map[uuid.UUID]*location.Location {
 }
 
 func TestLocationIndex(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 
 	tests := []struct {
 		name           string
@@ -157,7 +156,7 @@ func TestLocationIndex(t *testing.T) {
 }
 
 func TestLocationShow(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 
 	tests := []struct {
 		name           string

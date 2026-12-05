@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"io"
 	"log/slog"
 	"net/http"
 	"testing"
@@ -155,7 +154,7 @@ func TestCreateAuth(t *testing.T) {
 	db := &sqlx.DB{}
 	cfg := &internal.Config{Secret: "test-secret"}
 	dialer := &gomail.Dialer{}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 
 	auth := CreateAuth(e, db, cfg, dialer, logger)
 

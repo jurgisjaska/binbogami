@@ -35,12 +35,10 @@ type (
 
 func (b *BookCategory) SetCreatedBy(id *uuid.UUID) {
 	b.CreatedBy = id
-	return
 }
 
 func (b *BookLocation) SetCreatedBy(id *uuid.UUID) {
 	b.CreatedBy = id
-	return
 }
 
 func DetermineBookObject(u string) BookObject {

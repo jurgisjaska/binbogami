@@ -1,13 +1,12 @@
 package auth
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -77,7 +76,7 @@ func TestSignup(t *testing.T) {
 	e := echo.New()
 	e.Validator = &api.Validator{Validator: validator.New()}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 	secret := "test-secret-key-32-chars-long-12345"
 	config := &internal.Config{
 		Secret: secret,
@@ -298,7 +297,7 @@ func TestSignup(t *testing.T) {
 				},
 			}
 
-			req := httptest.NewRequest(http.MethodPost, "/auth/signup", bytes.NewBufferString(tt.payload))
+			req := httptest.NewRequest(http.MethodPost, "/auth/signup", strings.NewReader(tt.payload))
 			if tt.contentType != "" {
 				req.Header.Set(echo.HeaderContentType, tt.contentType)
 			}

@@ -1,6 +1,8 @@
 package ocr
 
 import (
+	"errors"
+	"log/slog"
 	"os"
 	"strings"
 	"testing"
@@ -19,7 +21,7 @@ const fixtureDir = "../../../var/images"
 // ---------------------------------------------------------------------------
 
 func TestCreateTesseract(t *testing.T) {
-	svc := CreateTesseract()
+	svc := CreateTesseract(slog.New(slog.DiscardHandler))
 	require.NotNil(t, svc)
 	assert.NotNil(t, svc.client)
 
@@ -37,7 +39,7 @@ func TestClose(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc := CreateTesseract()
+			svc := CreateTesseract(slog.New(slog.DiscardHandler))
 			require.NotNil(t, svc)
 			assert.NoError(t, svc.Close())
 		})
@@ -64,7 +66,7 @@ func TestExtract_InvalidPath(t *testing.T) {
 		},
 	}
 
-	svc := CreateTesseract()
+	svc := CreateTesseract(slog.New(slog.DiscardHandler))
 	require.NotNil(t, svc)
 	t.Cleanup(func() { assert.NoError(t, svc.Close()) })
 
@@ -79,11 +81,11 @@ func TestExtract_InvalidPath(t *testing.T) {
 
 func TestExtract_MissionReport(t *testing.T) {
 	path := fixtureDir + "/sg1_mission_report.png"
-	if _, err := os.Stat(path); os.IsNotExist(err) {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		t.Skipf("fixture not found (%s) — run: go run var/scripts/generate_ocr_fixtures.go", path)
 	}
 
-	svc := CreateTesseract()
+	svc := CreateTesseract(slog.New(slog.DiscardHandler))
 	require.NotNil(t, svc)
 	t.Cleanup(func() { assert.NoError(t, svc.Close()) })
 
@@ -123,11 +125,11 @@ func TestExtract_MissionReport(t *testing.T) {
 
 func TestExtract_ExpenseReport(t *testing.T) {
 	path := fixtureDir + "/sg1_expense_report.png"
-	if _, err := os.Stat(path); os.IsNotExist(err) {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		t.Skipf("fixture not found (%s) — run: go run var/scripts/generate_ocr_fixtures.go", path)
 	}
 
-	svc := CreateTesseract()
+	svc := CreateTesseract(slog.New(slog.DiscardHandler))
 	require.NotNil(t, svc)
 	t.Cleanup(func() { assert.NoError(t, svc.Close()) })
 
@@ -182,12 +184,12 @@ func TestExtract_ReuseClient(t *testing.T) {
 		t.Skip("no fixtures found — run: go run var/scripts/generate_ocr_fixtures.go")
 	}
 
-	svc := CreateTesseract()
+	svc := CreateTesseract(slog.New(slog.DiscardHandler))
 	require.NotNil(t, svc)
 	t.Cleanup(func() { assert.NoError(t, svc.Close()) })
 
 	for _, f := range fixtures {
-		if _, err := os.Stat(f.path); os.IsNotExist(err) {
+		if _, err := os.Stat(f.path); errors.Is(err, os.ErrNotExist) {
 			t.Logf("skipping %s (file not found)", f.name)
 			continue
 		}

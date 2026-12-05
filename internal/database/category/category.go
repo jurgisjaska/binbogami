@@ -171,7 +171,7 @@ func (r *Repository) Create(c *models.Category) (*Category, error) {
 func (r *Repository) Remove(category *Category) error {
 	_, err := r.database.NamedExec(
 		`UPDATE categories SET deleted_at = :deleted WHERE id = :id`,
-		map[string]interface{}{
+		map[string]any{
 			"deleted": time.Now(),
 			"id":      category.Id,
 		})
