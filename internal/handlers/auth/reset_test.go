@@ -1,11 +1,10 @@
 package auth
 
 import (
-	"bytes"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,7 +23,7 @@ func TestReset(t *testing.T) {
 	e := echo.New()
 	e.Validator = &api.Validator{Validator: validator.New()}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 	secret := "test-secret-key-32-chars-long-12345"
 	config := &internal.Config{
 		Secret: secret,
@@ -227,7 +226,7 @@ func TestReset(t *testing.T) {
 				},
 			}
 
-			req := httptest.NewRequest(http.MethodPost, "/auth/reset-password", bytes.NewBufferString(tt.payload))
+			req := httptest.NewRequest(http.MethodPost, "/auth/reset-password", strings.NewReader(tt.payload))
 			if tt.contentType != "" {
 				req.Header.Set(echo.HeaderContentType, tt.contentType)
 			}
@@ -249,7 +248,7 @@ func TestReset(t *testing.T) {
 func TestOpen(t *testing.T) {
 	e := echo.New()
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 	secret := "test-secret-key-32-chars-long-12345"
 	config := &internal.Config{
 		Secret: secret,

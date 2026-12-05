@@ -18,8 +18,7 @@ func CustomHTTPErrorHandler(c *echo.Context, err error) {
 	code := http.StatusInternalServerError
 	var message = http.StatusText(http.StatusInternalServerError)
 
-	var he *echo.HTTPError
-	if errors.As(err, &he) {
+	if he, ok := errors.AsType[*echo.HTTPError](err); ok {
 		code = he.Code
 		message = he.Message
 	}

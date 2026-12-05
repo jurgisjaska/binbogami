@@ -3,7 +3,6 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"testing"
 
 	"github.com/labstack/echo/v5"
@@ -41,9 +40,7 @@ func TestError(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			actual := Error(tc.input)
-			if !reflect.DeepEqual(actual, tc.expected) {
-				t.Errorf("Expected: %v, Actual: %v", tc.expected, actual)
-			}
+			assert.Equal(t, tc.expected, actual)
 		})
 	}
 }
@@ -59,22 +56,22 @@ func TestCreateRequest(t *testing.T) {
 		{
 			name:       "DefaultValues",
 			urlParams:  "?page=&limit=&sort=&order=",
-			wantResult: &Request{defaultPage, defaultLimit, "", defaultOrder, defaultSearch},
+			wantResult: &Request{Page: defaultPage, Limit: defaultLimit, Sort: "", Order: defaultOrder, Search: defaultSearch},
 		},
 		{
 			name:       "PageAndLimit",
 			urlParams:  "?page=2&limit=5",
-			wantResult: &Request{2, 5, "", defaultOrder, defaultSearch},
+			wantResult: &Request{Page: 2, Limit: 5, Sort: "", Order: defaultOrder, Search: defaultSearch},
 		},
 		{
 			name:       "SortAndOrder",
 			urlParams:  "?sort=name&order=asc",
-			wantResult: &Request{defaultPage, defaultLimit, "name", "asc", defaultSearch},
+			wantResult: &Request{Page: defaultPage, Limit: defaultLimit, Sort: "name", Order: "asc", Search: defaultSearch},
 		},
 		{
 			name:       "InvalidOrder",
 			urlParams:  "?order=invalid",
-			wantResult: &Request{defaultPage, defaultLimit, "", defaultOrder, defaultSearch},
+			wantResult: &Request{Page: defaultPage, Limit: defaultLimit, Sort: "", Order: defaultOrder, Search: defaultSearch},
 		},
 	}
 

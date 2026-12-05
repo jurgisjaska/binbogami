@@ -23,8 +23,7 @@ func (h *Auth) openInvitation(c *echo.Context) error {
 	}
 
 	if invitation.OpenedAt == nil {
-		n := time.Now()
-		invitation.OpenedAt = &n
+		invitation.OpenedAt = new(time.Now())
 		err = h.invitation.Update(invitation)
 		if err != nil {
 			h.auditlog.Warn("invitation open error: failed to update invitation", "error", err.Error())

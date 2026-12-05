@@ -1,12 +1,11 @@
 package auth
 
 import (
-	"bytes"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,7 +89,7 @@ func TestForgot(t *testing.T) {
 	e := echo.New()
 	e.Validator = &api.Validator{Validator: validator.New()}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 	secret := "test-secret-key-32-chars-long-12345"
 	config := &internal.Config{
 		Secret: secret,
@@ -144,7 +143,7 @@ func TestForgot(t *testing.T) {
 
 	// 10 existing password reset fixtures for Daniel Jackson (matching database/fixtures.sql)
 	danielResets := password.Resets{}
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		danielResets = append(danielResets, password.Reset{
 			Id:        uuid.New(),
 			UserId:    danielID,
@@ -263,7 +262,7 @@ func TestForgot(t *testing.T) {
 				},
 			}
 
-			req := httptest.NewRequest(http.MethodPost, "/auth/forgot-password", bytes.NewBufferString(tt.payload))
+			req := httptest.NewRequest(http.MethodPost, "/auth/forgot-password", strings.NewReader(tt.payload))
 			if tt.contentType != "" {
 				req.Header.Set(echo.HeaderContentType, tt.contentType)
 			}

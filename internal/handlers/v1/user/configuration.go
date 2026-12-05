@@ -47,7 +47,7 @@ func (h *Configuration) set(c *echo.Context) error {
 		return c.JSON(http.StatusBadRequest, api.Error(err.Error()))
 	}
 
-	response := &um.ConfigurationResponse{entity}
+	response := &um.ConfigurationResponse{Configuration: entity}
 	return c.JSON(http.StatusOK, api.Success(response, api.CreateRequest(c)))
 }
 

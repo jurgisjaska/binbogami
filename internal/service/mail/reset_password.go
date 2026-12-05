@@ -4,15 +4,16 @@ import (
 	"bytes"
 	"fmt"
 	"html/template"
-	"path/filepath"
-	"runtime"
 
 	"github.com/google/uuid"
 	"github.com/jurgisjaska/binbogami/internal"
 	"github.com/jurgisjaska/binbogami/internal/database/user"
 	"github.com/jurgisjaska/binbogami/internal/database/user/password"
+	"github.com/jurgisjaska/binbogami/templates"
 	"gopkg.in/gomail.v2"
 )
+
+var resetPasswordTemplate = template.Must(template.ParseFS(templates.FS, "reset_password.html"))
 
 // ResetPassword represents a mail service for sending password reset emails.
 type ResetPassword struct {
@@ -37,16 +38,6 @@ func (m *ResetPassword) Send(u *user.User, pr *password.Reset) error {
 }
 
 func (m *ResetPassword) createMessage(u string, id *uuid.UUID) (string, error) {
-	_, f, _, _ := runtime.Caller(0)
-	dir := filepath.Dir(f)
-
-	// trying to remember reason why this was moved ???
-	// was it because templates are static?
-	t, err := template.ParseFiles(filepath.Join(dir, "../../../templates/reset_password.html"))
-	if err != nil {
-		return "", err
-	}
-
 	// password must be sent to the client apps
 	// in this case send it to the web application
 	url := fmt.Sprintf("http://%s:%d/reset-password/%s", m.c.Web.Hostname, m.c.Web.Port, id.String())
@@ -59,8 +50,7 @@ func (m *ResetPassword) createMessage(u string, id *uuid.UUID) (string, error) {
 	}
 
 	var b bytes.Buffer
-	err = t.Execute(&b, content)
-	if err != nil {
+	if err := resetPasswordTemplate.Execute(&b, content); err != nil {
 		return "", err
 	}
 

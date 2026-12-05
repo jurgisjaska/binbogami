@@ -31,7 +31,7 @@ func TestCreateToken(t *testing.T) {
 	assert.NotEmpty(t, tokenStr)
 
 	// Validate the created token
-	parsedToken, err := jwt.ParseWithClaims(tokenStr, &Claims{}, func(token *jwt.Token) (interface{}, error) {
+	parsedToken, err := jwt.ParseWithClaims(tokenStr, &Claims{}, func(token *jwt.Token) (any, error) {
 		return []byte(key), nil
 	})
 	require.NoError(t, err)

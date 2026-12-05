@@ -4,14 +4,15 @@ import (
 	"bytes"
 	"fmt"
 	"html/template"
-	"path/filepath"
-	"runtime"
 
 	"github.com/jurgisjaska/binbogami/internal"
 	"github.com/jurgisjaska/binbogami/internal/database/user"
 	"github.com/jurgisjaska/binbogami/internal/database/user/invitation"
+	"github.com/jurgisjaska/binbogami/templates"
 	"gopkg.in/gomail.v2"
 )
+
+var invitationTemplate = template.Must(template.ParseFS(templates.FS, "invitation.html"))
 
 type (
 	Invitation struct {
@@ -42,14 +43,6 @@ func (m *Invitation) Send(sender *user.User, i *invitation.Invitation) error {
 }
 
 func (m *Invitation) createMessage(sender *user.User, i *invitation.Invitation) (string, error) {
-	_, f, _, _ := runtime.Caller(0)
-	dir := filepath.Dir(f)
-
-	t, err := template.ParseFiles(filepath.Join(dir, "../../../templates/invitation.html"))
-	if err != nil {
-		return "", err
-	}
-
 	url := fmt.Sprintf("http://%s:%d/signup/%s", m.c.Web.Hostname, m.c.Web.Port, i.Id.String())
 	content := InvitationContent{
 		URL:    url,
@@ -57,8 +50,7 @@ func (m *Invitation) createMessage(sender *user.User, i *invitation.Invitation) 
 	}
 
 	var b bytes.Buffer
-	err = t.Execute(&b, content)
-	if err != nil {
+	if err := invitationTemplate.Execute(&b, content); err != nil {
 		return "", err
 	}
 

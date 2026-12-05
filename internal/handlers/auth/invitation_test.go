@@ -2,7 +2,6 @@ package auth
 
 import (
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -43,7 +42,7 @@ func (m *mockInvitationRepository) Update(i *invitation.Invitation) error {
 func TestOpenInvitation(t *testing.T) {
 	e := echo.New()
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 	secret := "test-secret-key-32-chars-long-12345"
 	config := &internal.Config{
 		Secret: secret,
