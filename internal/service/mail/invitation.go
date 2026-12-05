@@ -5,44 +5,30 @@ import (
 	"fmt"
 	"html/template"
 
-	"github.com/jurgisjaska/binbogami/internal"
 	"github.com/jurgisjaska/binbogami/internal/database/user"
 	"github.com/jurgisjaska/binbogami/internal/database/user/invitation"
 	"github.com/jurgisjaska/binbogami/templates"
-	"gopkg.in/gomail.v2"
 )
 
 var invitationTemplate = template.Must(template.ParseFS(templates.FS, "invitation.html"))
 
-type (
-	Invitation struct {
-		d *gomail.Dialer
-		c *internal.Config
-	}
+// InvitationContent holds template fields for the invitation email.
+type InvitationContent struct {
+	URL    string
+	Sender string
+}
 
-	InvitationContent struct {
-		URL    string
-		Sender string
-	}
-)
-
-func (m *Invitation) Send(sender *user.User, i *invitation.Invitation) error {
-	message := gomail.NewMessage()
-	message.SetHeader("From", m.c.Mail.Sender)
-	message.SetHeader("To", i.Email)
-	message.SetHeader("Subject", "Invitation")
-
-	content, err := m.createMessage(sender, i)
+// SendInvitation sends an invitation email on behalf of sender.
+func (m *Mailer) SendInvitation(sender *user.User, i *invitation.Invitation) error {
+	content, err := m.renderInvitation(sender, i)
 	if err != nil {
 		return err
 	}
 
-	message.SetBody("text/html", content)
-
-	return m.d.DialAndSend(message)
+	return m.send(i.Email, "Invitation", content)
 }
 
-func (m *Invitation) createMessage(sender *user.User, i *invitation.Invitation) (string, error) {
+func (m *Mailer) renderInvitation(sender *user.User, i *invitation.Invitation) (string, error) {
 	url := fmt.Sprintf("http://%s:%d/signup/%s", m.c.Web.Hostname, m.c.Web.Port, i.Id.String())
 	content := InvitationContent{
 		URL:    url,
@@ -55,8 +41,4 @@ func (m *Invitation) createMessage(sender *user.User, i *invitation.Invitation) 
 	}
 
 	return b.String(), nil
-}
-
-func CreateInvitation(d *gomail.Dialer, c *internal.Config) *Invitation {
-	return &Invitation{d: d, c: c}
 }

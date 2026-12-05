@@ -7,11 +7,11 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/jurgisjaska/binbogami/internal"
+	"github.com/jurgisjaska/binbogami/internal/service/mail"
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
-	"gopkg.in/gomail.v2"
 )
 
 func TestBuildPassword(t *testing.T) {
@@ -153,18 +153,17 @@ func TestCreateAuth(t *testing.T) {
 	e := echo.New()
 	db := &sqlx.DB{}
 	cfg := &internal.Config{Secret: "test-secret"}
-	dialer := &gomail.Dialer{}
+	m := mail.CreateMailer(cfg)
 	logger := slog.New(slog.DiscardHandler)
 
-	auth := CreateAuth(e, db, cfg, dialer, logger)
+	auth := CreateAuth(e, db, cfg, m, logger)
 
 	require.NotNil(t, auth)
 	assert.Same(t, e, auth.echo)
 	assert.Same(t, db, auth.database)
 	assert.Same(t, cfg, auth.configuration)
 	assert.Same(t, logger, auth.auditlog)
-	assert.NotNil(t, auth.mailer)
-	assert.NotNil(t, auth.mailer.resetPassword)
+	assert.Same(t, m, auth.mailer)
 	assert.NotNil(t, auth.invitation)
 	assert.NotNil(t, auth.user)
 

@@ -58,7 +58,7 @@ func (h *Auth) forgot(c *echo.Context) error {
 	}
 
 	// send email with reset password link
-	err = h.mailer.resetPassword.Send(user, reset)
+	err = h.mailer.SendResetPassword(user, reset)
 	if err != nil {
 		h.auditlog.Error("forgot error: email error", "user_id", user.Id, "email", user.Email, "error", err.Error())
 		return c.JSON(http.StatusInternalServerError, api.Error(err.Error()))

@@ -10,10 +10,8 @@ import (
 	"github.com/jurgisjaska/binbogami/internal/database/user/configuration"
 	"github.com/jurgisjaska/binbogami/internal/database/user/invitation"
 	"github.com/jurgisjaska/binbogami/internal/database/user/password"
-	"github.com/jurgisjaska/binbogami/internal/service/mail"
 	"github.com/labstack/echo/v5"
 	"golang.org/x/crypto/bcrypt"
-	"gopkg.in/gomail.v2"
 )
 
 const (
@@ -29,19 +27,13 @@ type (
 		database      *sqlx.DB
 		invitation    invitation.InvitationRepository
 		configuration *internal.Config
-		mailer        *mailer
+		mailer        mailer
 		user          *userRepositories
 		auditlog      *slog.Logger
 	}
 
-	// @todo go level up on a tree if there will not be any other mailers
-	resetPasswordMailer interface {
-		Send(u *user.User, pr *password.Reset) error
-	}
-
-	// @todo go level up on a tree if there will not be any other mailers
-	mailer struct {
-		resetPassword resetPasswordMailer
+	mailer interface {
+		SendResetPassword(u *user.User, pr *password.Reset) error
 	}
 
 	userRepositories struct {
@@ -93,14 +85,12 @@ func (h *Auth) buildPassword(password string, salt string) string {
 }
 
 // CreateAuth creates a new instance of the Auth handlers and initializes it.
-func CreateAuth(e *echo.Echo, d *sqlx.DB, c *internal.Config, md *gomail.Dialer, auditlog *slog.Logger) *Auth {
+func CreateAuth(e *echo.Echo, d *sqlx.DB, c *internal.Config, m mailer, auditlog *slog.Logger) *Auth {
 	return (&Auth{
 		echo:          e,
 		database:      d,
 		configuration: c,
-		mailer: &mailer{
-			resetPassword: mail.CreateResetPassword(md, c),
-		},
-		auditlog: auditlog,
+		mailer:        m,
+		auditlog:      auditlog,
 	}).initialize()
 }

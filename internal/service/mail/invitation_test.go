@@ -8,20 +8,10 @@ import (
 	"github.com/jurgisjaska/binbogami/internal/database/user"
 	"github.com/jurgisjaska/binbogami/internal/database/user/invitation"
 	"github.com/stretchr/testify/assert"
-	"gopkg.in/gomail.v2"
+	"github.com/stretchr/testify/require"
 )
 
-func TestCreateInvitation(t *testing.T) {
-	var dialer *gomail.Dialer
-	var config *internal.Config
-
-	result := CreateInvitation(dialer, config)
-
-	assert.Equal(t, dialer, result.d)
-	assert.Equal(t, config, result.c)
-}
-
-func TestInvitation_CreateMessage(t *testing.T) {
+func TestMailer_RenderInvitation(t *testing.T) {
 	invID := uuid.MustParse("00000000-0000-0000-0000-000000000002")
 
 	tests := []struct {
@@ -33,16 +23,16 @@ func TestInvitation_CreateMessage(t *testing.T) {
 		{
 			name: "Valid invitation message rendering",
 			sender: &user.User{
-				Name:    "John",
-				Surname: "Doe",
+				Name:    "Jack",
+				Surname: "O'Neil",
 			},
 			inv: &invitation.Invitation{
 				Id: &invID,
 			},
 			wantSub: []string{
-				"John Doe invited you to join personal finance management tool.",
+				"Jack O&#39;Neil invited you to join personal finance management tool.",
 				"http://localhost:8080/signup/00000000-0000-0000-0000-000000000002",
-				"logo.png",
+				"cid:logo.png",
 				"You've Been Invited",
 				"#206bc4",
 			},
@@ -51,7 +41,7 @@ func TestInvitation_CreateMessage(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc := &Invitation{
+			svc := &Mailer{
 				c: &internal.Config{
 					Web: &internal.URI{
 						Hostname: "localhost",
@@ -60,8 +50,8 @@ func TestInvitation_CreateMessage(t *testing.T) {
 				},
 			}
 
-			msg, err := svc.createMessage(tt.sender, tt.inv)
-			assert.NoError(t, err)
+			msg, err := svc.renderInvitation(tt.sender, tt.inv)
+			require.NoError(t, err)
 			for _, sub := range tt.wantSub {
 				assert.Contains(t, msg, sub)
 			}

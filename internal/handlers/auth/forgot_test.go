@@ -74,11 +74,11 @@ func (m *mockPasswordResetRepository) Update(pr *password.Reset) error {
 	return nil
 }
 
-type mockResetPasswordMailer struct {
+type mockMailer struct {
 	failOnSend bool
 }
 
-func (m *mockResetPasswordMailer) Send(u *user.User, pr *password.Reset) error {
+func (m *mockMailer) SendResetPassword(u *user.User, pr *password.Reset) error {
 	if m.failOnSend {
 		return errors.New("smtp server connection failed")
 	}
@@ -245,7 +245,7 @@ func TestForgot(t *testing.T) {
 				},
 				failOnCreate: tt.failCreateDB,
 			}
-			mockMailer := &mockResetPasswordMailer{
+			m := &mockMailer{
 				failOnSend: tt.failMailSend,
 			}
 
@@ -257,9 +257,7 @@ func TestForgot(t *testing.T) {
 					repository:    mockUserRepo,
 					passwordReset: mockResetRepo,
 				},
-				mailer: &mailer{
-					resetPassword: mockMailer,
-				},
+				mailer: m,
 			}
 
 			req := httptest.NewRequest(http.MethodPost, "/auth/forgot-password", strings.NewReader(tt.payload))
