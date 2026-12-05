@@ -15,17 +15,19 @@ import (
 type (
 	LocationRepository interface {
 		Find(id uuid.UUID) (*Location, error)
+		FindByName(name string) (*Location, error)
 		FindMany(request *api.Request) (*Locations, int, error)
 		ByBook(book *book.Book, id *uuid.UUID) (*Location, error)
 		ManyByBook(book *book.Book) (*Locations, error)
 		Create(l *models.Location) (*Location, error)
+		Update(l *Location) error
 	}
 
 	Location struct {
-		Id          *uuid.UUID `json:"id"`
-		Name        string     `json:"name"`
-		Description *string    `json:"description"`
-		Address     *string    `json:"address"`
+		Id          uuid.UUID `json:"id"`
+		Name        string    `json:"name"`
+		Description *string   `json:"description"`
+		Address     *string   `json:"address"`
 
 		CreatedBy *uuid.UUID `db:"created_by" json:"created_by"`
 
@@ -52,6 +54,18 @@ var sortable = map[string]bool{
 func (r *Repository) Find(id uuid.UUID) (*Location, error) {
 	l := &Location{}
 	err := r.database.Get(l, "SELECT * FROM locations WHERE id = ? AND deleted_at IS NULL", id)
+	if err != nil {
+		return nil, err
+	}
+
+	return l, nil
+}
+
+// FindByName retrieves a location by its name, including soft-deleted rows,
+// matching the unique index on locations.name.
+func (r *Repository) FindByName(name string) (*Location, error) {
+	l := &Location{}
+	err := r.database.Get(l, "SELECT * FROM locations WHERE name = ?", name)
 	if err != nil {
 		return nil, err
 	}
@@ -144,8 +158,8 @@ func (r *Repository) Create(c *models.Location) (*Location, error) {
 		return nil, err
 	}
 
-	Location := &Location{
-		Id:          &id,
+	location := &Location{
+		Id:          id,
 		Name:        c.Name,
 		Description: c.Description,
 		Address:     c.Address,
@@ -156,13 +170,33 @@ func (r *Repository) Create(c *models.Location) (*Location, error) {
 	_, err = r.database.NamedExec(`
 		INSERT INTO locations (id, name, description, address, created_by, created_at)
 		VALUES (:id, :name, :description, :address, :created_by, :created_at)
-	`, Location)
+	`, location)
 
 	if err != nil {
 		return nil, err
 	}
 
-	return Location, nil
+	return location, nil
+}
+
+// Update persists changes to an existing location in the database.
+func (r *Repository) Update(location *Location) error {
+	_, err := r.database.NamedExec(`
+		UPDATE locations
+		SET
+			name = :name,
+			description = :description,
+			address = :address,
+			updated_at = :updated_at,
+			deleted_at = :deleted_at
+		WHERE id = :id AND deleted_at IS NULL
+	`, location)
+
+	if err != nil {
+		return err
+	}
+
+	return nil
 }
 
 // CreateLocation creates a new instance of Repository with the specified database connection.
