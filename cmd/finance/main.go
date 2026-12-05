@@ -18,7 +18,8 @@ import (
 	"github.com/labstack/echo/v5/middleware"
 )
 
-// Finance service provides finance-related functionality.
+// Finance service provides finance management functionality,
+// including books, categories, locations, and entries.
 
 func main() {
 	log.Println("starting finance service")
