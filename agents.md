@@ -6,7 +6,7 @@
 - **Primary database**: MariaDB 12.1+ (`mariadb:12.3` in `compose.yaml`)
 - **Queue & Worker**: Redis 8+ (`redis:8.10-alpine`), Asynq background worker
 - **Logging**: Grafana Loki (custom `slog` handler)
-- **Mail**: Mailcatcher (local SMTP)
+- **Mail**: Mailpit (local SMTP)
 
 ## Project Structure
 - `bin/`: Service binaries
@@ -43,7 +43,7 @@
   - `make build`: Build `binbogami` binary into `./bin/`. Override with `SERVICE=<service>` (e.g., `make build SERVICE=auth` or `make build SERVICE=auth,finance,worker`).
   - `make run`: Build and run services locally.
   - `make test`: Run tests with coverage reporting.
-  - `make up` / `make down`: Start / stop Docker containers (`mariadb`, `redis`, `loki`, `grafana`, `mailcatcher`).
+  - `make up` / `make down`: Start / stop Docker containers (`mariadb`, `redis`, `loki`, `grafana`, `mailpit`, `seaweedfs`).
   - `make setup`: Initialize local setup (creates `.env`, installs dependencies, sets up `/etc/hosts` and Docker network).
   - `make schema`: Apply database schema from `database/schema.sql`.
   - `make fixtures`: Load test fixtures from `database/fixtures.sql`.

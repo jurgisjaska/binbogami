@@ -23,7 +23,7 @@ Local infrastructure services run in Docker via [compose.yaml](file:///Users/jur
 - **Redis 8**: In-memory broker for asynchronous background workers (port `6379`).
 - **SeaweedFS**: S3-compatible distributed object storage for receipt images and file uploads (ports `8333`, `8888`, `9333`).
 - **Grafana Loki 3.7 & Grafana 13.0**: Centralized logging system via custom Go `slog` handler and dashboard visualization (ports `3100`, `3000`).
-- **Mailcatcher**: Local SMTP server (port `1025`) and web interface (port `1080`) for email delivery testing.
+- **Mailpit**: Local SMTP server (port `1025`) and web interface (port `8025`) for email delivery testing.
 
 ## User Interfaces
 
@@ -62,7 +62,7 @@ make setup
 This command performs the following initial steps:
 1. Copies `.env.example` to `.env`.
 2. Installs Go dependencies (`go get ./...`).
-3. Appends local host entries (`binbogami`, `mariadb`, `mailcatcher`, `seaweedfs`) to `/etc/hosts` pointing to `127.0.0.1` (requires `sudo`).
+3. Appends local host entries (`binbogami`, `mariadb`, `mailpit`, `seaweedfs`) to `/etc/hosts` pointing to `127.0.0.1` (requires `sudo`).
 4. Creates the `binbogami` external Docker network if it does not already exist.
 
 ### Start Supporting Containers
