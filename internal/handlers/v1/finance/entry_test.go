@@ -52,6 +52,20 @@ func (m *mockEntryRepository) FindManyByCategory(id uuid.UUID, request *api.Requ
 	return nil, 0, nil
 }
 
+func (m *mockEntryRepository) FindManyByLocation(id uuid.UUID, request *api.Request) (*entry.Entries, int, error) {
+	if m.failOnFindMany {
+		return nil, 0, errors.New("database error finding entries")
+	}
+	var res entry.Entries
+	for _, e := range m.entries {
+		if e.DeletedAt != nil || e.LocationId == nil || *e.LocationId != id {
+			continue
+		}
+		res = append(res, *e)
+	}
+	return &res, len(res), nil
+}
+
 func (m *mockEntryRepository) Create(e *models.Entry) (*entry.Entry, error) {
 	return nil, nil
 }

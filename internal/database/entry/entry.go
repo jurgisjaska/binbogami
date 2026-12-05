@@ -17,6 +17,7 @@ type (
 		Find(id uuid.UUID) (*Entry, error)
 		FindMany(request *api.Request, filter *database.Filter) (*Entries, int, error)
 		FindManyByCategory(id uuid.UUID, request *api.Request) (*Entries, int, error)
+		FindManyByLocation(id uuid.UUID, request *api.Request) (*Entries, int, error)
 		Create(e *models.Entry) (*Entry, error)
 	}
 
@@ -100,6 +101,11 @@ func (r *Repository) FindMany(request *api.Request, filter *database.Filter) (*E
 
 func (r *Repository) FindManyByCategory(id uuid.UUID, request *api.Request) (*Entries, int, error) {
 	f := database.Filter{Field: "category_id", Id: id}
+	return r.FindMany(request, &f)
+}
+
+func (r *Repository) FindManyByLocation(id uuid.UUID, request *api.Request) (*Entries, int, error) {
+	f := database.Filter{Field: "location_id", Id: id}
 	return r.FindMany(request, &f)
 }
 
