@@ -13,6 +13,9 @@ import (
 	"github.com/jurgisjaska/binbogami/internal/service/ocr"
 )
 
+// Worker service processes asynchronous background tasks via Redis and Asynq,
+// including Tesseract OCR and Gemini AI extraction.
+
 func main() {
 	log.Println("starting worker service")
 

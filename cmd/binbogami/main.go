@@ -16,6 +16,9 @@ import (
 	"github.com/labstack/echo/v5/middleware"
 )
 
+// Binbogami service serves the combined v1 HTTP API,
+// exposing finance and user configuration endpoints.
+
 func main() {
 	config, err := internal.CreateConfig()
 	if err != nil {

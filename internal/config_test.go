@@ -3,6 +3,7 @@ package internal
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -137,6 +138,13 @@ GOOGLE_GENAI_USE_ENTERPRISE=true
 GOOGLE_CLOUD_PROJECT=stargate-command-project
 GOOGLE_CLOUD_LOCATION=us-central1
 `
+	for line := range strings.SplitSeq(strings.TrimSpace(envContent), "\n") {
+		if key, _, ok := strings.Cut(line, "="); ok {
+			t.Setenv(key, "")
+			require.NoError(t, os.Unsetenv(key))
+		}
+	}
+
 	err := os.WriteFile(filepath.Join(tempDir, ".env"), []byte(envContent), 0600)
 	require.NoError(t, err)
 

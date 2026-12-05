@@ -16,7 +16,8 @@ import (
 	"github.com/labstack/echo/v5/middleware"
 )
 
-//
+// User service provides user management functionality,
+// including listing and retrieving user accounts.
 
 func main() {
 	log.Println("starting user service")
