@@ -6,7 +6,7 @@
 - **Primary database**: MariaDB 12.1+ (`mariadb:12.3` in `compose.yaml`)
 - **Queue & Worker**: Redis 8+ (`redis:8.10-alpine`), Asynq background worker
 - **Logging**: Grafana Loki (custom `slog` handler)
-- **Mail**: Mailcatcher (local SMTP)
+- **Mail**: Mailpit (local SMTP)
 
 ## Project Structure
 - `bin/`: Service binaries
@@ -43,10 +43,32 @@
   - `make build`: Build `binbogami` binary into `./bin/`. Override with `SERVICE=<service>` (e.g., `make build SERVICE=auth` or `make build SERVICE=auth,finance,worker`).
   - `make run`: Build and run services locally.
   - `make test`: Run tests with coverage reporting.
-  - `make up` / `make down`: Start / stop Docker containers (`mariadb`, `redis`, `loki`, `grafana`, `mailcatcher`).
+  - `make up` / `make down`: Start / stop Docker containers (`mariadb`, `redis`, `loki`, `grafana`, `mailpit`, `seaweedfs`).
   - `make setup`: Initialize local setup (creates `.env`, installs dependencies, sets up `/etc/hosts` and Docker network).
   - `make schema`: Apply database schema from `database/schema.sql`.
   - `make fixtures`: Load test fixtures from `database/fixtures.sql`.
+
+## Git, Branching & Commits
+- **Branching**:
+  - Branch off an up-to-date `main` for new work; do not commit directly to `main` unless explicitly requested.
+  - Use `<type>/<short-kebab-description>` naming:
+    - `feature/` — new functionality (e.g., `feature/s3-receipt-storage`)
+    - `fix/` — bug fixes (e.g., `fix/worker-gemini-error-handling`)
+    - `refactor/` — internal restructuring without behavior changes
+    - `chore/` — tooling, dependencies, Docker, or documentation (e.g., `chore/switch-to-mailpit`)
+- **Commit Messages**:
+  - Match the repository's descriptive present-tense style using a clear leading verb (`Adds`, `Updates`, `Fixes`, `Integrates`, `Refactors`, `Removes`), with backticks around key identifiers only when helpful.
+  - Keep the subject line concise (aim for ≤72 characters) and focused on the primary change — avoid listing every modified file or minor detail in the subject.
+  - Use an optional short body (after a blank line) for secondary details or to explain *why* when not obvious from the diff.
+  - Keep commits atomic: one logical change per commit.
+  - Examples:
+    - `Replaces Mailcatcher with Mailpit for local SMTP`
+    - `Adds S3 storage client for SeaweedFS`
+    - `Fixes unchecked error on Gemini client initialization`
+- **Commit & Push Guardrails**:
+  - Before committing, run `go fmt ./...`, `go mod tidy` (if imports/dependencies changed), and relevant tests (`go test -v ./internal/<package>/...` or `make test`).
+  - Stage only files relevant to the task; never use `git add -A` blindly or commit untracked local artifacts (e.g., `.DS_Store`, `.env`, local files under `var/`).
+  - Never commit automatically, push to `origin`, amend pushed commits, or force-push unless explicitly requested by the user.
 
 ## Coding Standards
 - **Naming**:
