@@ -15,11 +15,12 @@ import (
 type (
 	CategoryRepository interface {
 		Find(id uuid.UUID) (*Category, error)
+		FindByName(name string) (*Category, error)
 		FindMany(request *api.Request) (*Categories, int, error)
 		ByBook(book *book.Book, id *uuid.UUID) (*Category, error)
 		ManyByBook(book *book.Book) (*Categories, error)
 		Create(c *models.Category) (*Category, error)
-		Remove(c *Category) error
+		Update(c *Category) error
 	}
 
 	Category struct {
@@ -54,6 +55,18 @@ var sortable = map[string]bool{
 func (r *Repository) Find(id uuid.UUID) (*Category, error) {
 	c := &Category{}
 	err := r.database.Get(c, "SELECT * FROM categories WHERE id = ? AND deleted_at IS NULL", id)
+	if err != nil {
+		return nil, err
+	}
+
+	return c, nil
+}
+
+// FindByName retrieves a category by its name, including soft-deleted rows,
+// matching the unique index on categories.name.
+func (r *Repository) FindByName(name string) (*Category, error) {
+	c := &Category{}
+	err := r.database.Get(c, "SELECT * FROM categories WHERE name = ?", name)
 	if err != nil {
 		return nil, err
 	}
@@ -168,13 +181,19 @@ func (r *Repository) Create(c *models.Category) (*Category, error) {
 	return category, nil
 }
 
-func (r *Repository) Remove(category *Category) error {
-	_, err := r.database.NamedExec(
-		`UPDATE categories SET deleted_at = :deleted WHERE id = :id`,
-		map[string]any{
-			"deleted": time.Now(),
-			"id":      category.Id,
-		})
+// Update persists changes to an existing category in the database.
+func (r *Repository) Update(category *Category) error {
+	_, err := r.database.NamedExec(`
+		UPDATE categories
+		SET
+			name = :name,
+			description = :description,
+			color = :color,
+			icon = :icon,
+			updated_at = :updated_at,
+			deleted_at = :deleted_at
+		WHERE id = :id AND deleted_at IS NULL
+	`, category)
 
 	if err != nil {
 		return err
