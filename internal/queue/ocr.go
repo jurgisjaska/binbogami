@@ -4,17 +4,19 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
 )
 
 type (
 	OCR struct {
-		Resource string
+		ReceiptID uuid.UUID `json:"receipt_id"`
 	}
 )
 
-func CreateOCR(resource string) (*asynq.Task, error) {
-	payload, err := json.Marshal(OCR{Resource: resource})
+// CreateOCR builds an Asynq OCR task for the given receipt UUID.
+func CreateOCR(receiptID uuid.UUID) (*asynq.Task, error) {
+	payload, err := json.Marshal(OCR{ReceiptID: receiptID})
 	if err != nil {
 		return nil, err
 	}
@@ -27,11 +29,9 @@ func (q *Queue) ocr(c context.Context, t *asynq.Task) error {
 
 	var p OCR
 	if err := json.Unmarshal(t.Payload(), &p); err != nil {
-		q.auditlog.Error("queue ai error: json unmarshal failed", "error", err.Error())
+		q.auditlog.Error("queue ocr error: json unmarshal failed", "error", err.Error())
 		return err
 	}
 
-	q.auditlog.Info("AI task handled", "resource", p.Resource)
-
-	return nil
+	return q.handle(c, p.ReceiptID, TypeOCR)
 }

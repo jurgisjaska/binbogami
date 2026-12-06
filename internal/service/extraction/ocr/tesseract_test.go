@@ -1,6 +1,7 @@
 package ocr
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"os"
@@ -13,8 +14,8 @@ import (
 
 // fixtureDir is the path to the pre-rendered SGC test images relative to the
 // repository root.  Tests are run from their package directory, so we walk up
-// three levels (ocr → service → internal → repo root).
-const fixtureDir = "../../../var/images"
+// four levels (ocr → extraction → service → internal → repo root).
+const fixtureDir = "../../../../var/images"
 
 // ---------------------------------------------------------------------------
 // Unit tests — no Tesseract subprocess involved.
@@ -46,50 +47,51 @@ func TestClose(t *testing.T) {
 	}
 }
 
+func TestExtract_Validation(t *testing.T) {
+	svc := CreateTesseract(slog.New(slog.DiscardHandler))
+	require.NotNil(t, svc)
+	t.Cleanup(func() { assert.NoError(t, svc.Close()) })
+
+	t.Run("empty data returns error", func(t *testing.T) {
+		text, err := svc.Extract(t.Context(), nil, "image/png")
+		assert.Error(t, err)
+		assert.Empty(t, text)
+	})
+
+	t.Run("cancelled context returns error", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		text, err := svc.Extract(ctx, []byte("png"), "image/png")
+		assert.ErrorIs(t, err, context.Canceled)
+		assert.Empty(t, text)
+	})
+
+	t.Run("invalid image bytes return error", func(t *testing.T) {
+		text, err := svc.Extract(t.Context(), []byte("not-a-valid-image"), "image/png")
+		assert.Error(t, err)
+		assert.Empty(t, text)
+	})
+}
+
 // ---------------------------------------------------------------------------
 // Integration tests — require a real Tesseract binary and the SGC fixture
 // images produced by var/scripts/generate_ocr_fixtures.go.
 // ---------------------------------------------------------------------------
 
-func TestExtract_InvalidPath(t *testing.T) {
-	tests := []struct {
-		name string
-		path string
-	}{
-		{
-			name: "non-existent file",
-			path: "/tmp/sg1_does_not_exist.png",
-		},
-		{
-			name: "empty path",
-			path: "",
-		},
-	}
-
-	svc := CreateTesseract(slog.New(slog.DiscardHandler))
-	require.NotNil(t, svc)
-	t.Cleanup(func() { assert.NoError(t, svc.Close()) })
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			text, err := svc.Extract(tt.path)
-			assert.Error(t, err)
-			assert.Empty(t, text)
-		})
-	}
-}
-
 func TestExtract_MissionReport(t *testing.T) {
 	path := fixtureDir + "/sg1_mission_report.png"
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
 		t.Skipf("fixture not found (%s) — run: go run var/scripts/generate_ocr_fixtures.go", path)
 	}
+	require.NoError(t, err)
 
 	svc := CreateTesseract(slog.New(slog.DiscardHandler))
 	require.NotNil(t, svc)
 	t.Cleanup(func() { assert.NoError(t, svc.Close()) })
 
-	text, err := svc.Extract(path)
+	text, err := svc.Extract(t.Context(), data, "image/png")
 	require.NoError(t, err)
 	assert.NotEmpty(t, text)
 
@@ -125,15 +127,17 @@ func TestExtract_MissionReport(t *testing.T) {
 
 func TestExtract_ExpenseReport(t *testing.T) {
 	path := fixtureDir + "/sg1_expense_report.png"
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
 		t.Skipf("fixture not found (%s) — run: go run var/scripts/generate_ocr_fixtures.go", path)
 	}
+	require.NoError(t, err)
 
 	svc := CreateTesseract(slog.New(slog.DiscardHandler))
 	require.NotNil(t, svc)
 	t.Cleanup(func() { assert.NoError(t, svc.Close()) })
 
-	text, err := svc.Extract(path)
+	text, err := svc.Extract(t.Context(), data, "image/png")
 	require.NoError(t, err)
 	assert.NotEmpty(t, text)
 
@@ -189,13 +193,15 @@ func TestExtract_ReuseClient(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, svc.Close()) })
 
 	for _, f := range fixtures {
-		if _, err := os.Stat(f.path); errors.Is(err, os.ErrNotExist) {
+		data, err := os.ReadFile(f.path)
+		if errors.Is(err, os.ErrNotExist) {
 			t.Logf("skipping %s (file not found)", f.name)
 			continue
 		}
+		require.NoError(t, err)
 
 		t.Run(f.name, func(t *testing.T) {
-			text, err := svc.Extract(f.path)
+			text, err := svc.Extract(t.Context(), data, "image/png")
 			assert.NoError(t, err)
 			assert.NotEmpty(t, text)
 		})

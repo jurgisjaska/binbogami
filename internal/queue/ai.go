@@ -4,17 +4,19 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
 )
 
 type (
 	AI struct {
-		Resource string
+		ReceiptID uuid.UUID `json:"receipt_id"`
 	}
 )
 
-func CreateAI(resource string) (*asynq.Task, error) {
-	payload, err := json.Marshal(AI{Resource: resource})
+// CreateAI builds an Asynq AI task for the given receipt UUID.
+func CreateAI(receiptID uuid.UUID) (*asynq.Task, error) {
+	payload, err := json.Marshal(AI{ReceiptID: receiptID})
 	if err != nil {
 		return nil, err
 	}
@@ -31,7 +33,5 @@ func (q *Queue) ai(c context.Context, t *asynq.Task) error {
 		return err
 	}
 
-	q.auditlog.Info("AI task handled", "resource", p.Resource)
-
-	return nil
+	return q.handle(c, p.ReceiptID, TypeAI)
 }

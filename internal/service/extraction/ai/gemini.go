@@ -2,11 +2,9 @@ package ai
 
 import (
 	"context"
+	"errors"
 	"log/slog"
-	"mime"
 	"net/http"
-	"os"
-	"path/filepath"
 
 	"github.com/jurgisjaska/binbogami/internal"
 	"google.golang.org/genai"
@@ -23,39 +21,34 @@ type (
 	}
 )
 
-func (g *Gemini) Extract(p string) (string, error) {
-	g.auditlog.Info("extracting text from image", "engine", "gemini", "path", p)
-
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return "", err
+// Extract extracts text from raw receipt image or PDF bytes using Google Gemini.
+func (g *Gemini) Extract(ctx context.Context, data []byte, mimeType string) (string, error) {
+	if len(data) == 0 {
+		return "", errors.New("receipt data is empty")
 	}
 
-	mimeType := http.DetectContentType(b)
-	if mimeType == "application/octet-stream" {
-		if ext := filepath.Ext(p); ext != "" {
-			if m := mime.TypeByExtension(ext); m != "" {
-				mimeType = m
-			}
-		}
+	if mimeType == "" {
+		mimeType = http.DetectContentType(data)
 	}
+
+	g.auditlog.Info("extracting text from receipt", "engine", "gemini", "mime_type", mimeType, "bytes", len(data))
 
 	contents := []*genai.Content{
 		genai.NewContentFromParts([]*genai.Part{
-			genai.NewPartFromBytes(b, mimeType),
+			genai.NewPartFromBytes(data, mimeType),
 			genai.NewPartFromText("Extract all text from this receipt image accurately. Return only the extracted text without commentary."),
 		}, genai.RoleUser),
 	}
 
-	resp, err := g.client.Models.GenerateContent(context.Background(), string(g.model), contents, nil)
+	resp, err := g.client.Models.GenerateContent(ctx, string(g.model), contents, nil)
 	if err != nil {
 		return "", err
 	}
 
 	if resp.UsageMetadata != nil {
-		g.auditlog.Info("text extracted from image",
-			"path", p,
-			"service", "engine",
+		g.auditlog.Info("text extracted from receipt",
+			"engine", "gemini",
+			"mime_type", mimeType,
 			"prompt_tokens", resp.UsageMetadata.PromptTokenCount,
 			"candidate_tokens", resp.UsageMetadata.CandidatesTokenCount,
 			"total_tokens", resp.UsageMetadata.TotalTokenCount,
