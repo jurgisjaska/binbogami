@@ -14,6 +14,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/jurgisjaska/binbogami/internal/api/models"
+	"github.com/jurgisjaska/binbogami/internal/database/book"
 	"github.com/jurgisjaska/binbogami/internal/database/category"
 	"github.com/jurgisjaska/binbogami/internal/database/location"
 	"github.com/jurgisjaska/binbogami/internal/database/user"
@@ -98,6 +99,12 @@ var entryColumns = []string{
 	"created_at",
 	"updated_at",
 	"deleted_at",
+	"book.id",
+	"book.name",
+	"book.description",
+	"book.created_at",
+	"book.updated_at",
+	"book.closed_at",
 	"category.id",
 	"category.name",
 	"category.description",
@@ -129,6 +136,7 @@ func TestEntryStruct(t *testing.T) {
 	carterID := uuid.MustParse("1adcdaf6-b21c-11ee-9a7a-5ab75f0c1cab")
 	now := time.Now().UTC().Truncate(time.Second)
 	desc := "P90 5.7x28mm ammunition crates for SG-1 expedition"
+	bookDesc := "The book for year of 2026"
 	catDesc := "Tools and resources for archaeological analysis"
 	catColor := "#2196F3"
 	catIcon := "microscope"
@@ -136,6 +144,12 @@ func TestEntryStruct(t *testing.T) {
 	locAddr := "Sub-Level 28, Cheyenne Mountain Complex, CO, USA"
 	position := "Major"
 
+	bk := &book.Book{
+		Id:          bookID,
+		Name:        "Year 2026",
+		Description: &bookDesc,
+		CreatedAt:   now,
+	}
 	cat := &category.Category{
 		Id:          catID,
 		Name:        "Artifact Research",
@@ -168,12 +182,13 @@ func TestEntryStruct(t *testing.T) {
 		entry *Entry
 	}{
 		{
-			name: "Entry with description and hydrated category, location, and creator",
+			name: "Entry with description and hydrated book, category, location, and creator",
 			entry: &Entry{
 				Id:          id,
 				Amount:      9600.42,
 				Description: &desc,
 				BookId:      bookID,
+				Book:        bk,
 				CategoryId:  catID,
 				Category:    cat,
 				LocationId:  locID,
@@ -192,6 +207,7 @@ func TestEntryStruct(t *testing.T) {
 				Amount:      -3128.02,
 				Description: nil,
 				BookId:      bookID,
+				Book:        bk,
 				CategoryId:  catID,
 				Category:    cat,
 				LocationId:  locID,
@@ -209,6 +225,7 @@ func TestEntryStruct(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.NotNil(t, tt.entry.Id)
 			assert.Equal(t, bookID, tt.entry.BookId)
+			assert.Equal(t, bk, tt.entry.Book)
 			assert.Equal(t, catID, tt.entry.CategoryId)
 			assert.Equal(t, cat, tt.entry.Category)
 			assert.Equal(t, locID, tt.entry.LocationId)
@@ -225,9 +242,17 @@ func TestEntryStruct(t *testing.T) {
 			var payload map[string]any
 			require.NoError(t, json.Unmarshal(raw, &payload))
 
-			assert.Equal(t, bookID.String(), payload["book_id"])
+			assert.NotContains(t, payload, "book_id")
 			assert.NotContains(t, payload, "category_id")
 			assert.NotContains(t, payload, "location_id")
+
+			bookObj, ok := payload["book"].(map[string]any)
+			require.True(t, ok, "book should serialize as a book object")
+			assert.Equal(t, bookID.String(), bookObj["id"])
+			assert.Equal(t, "Year 2026", bookObj["name"])
+			assert.Equal(t, bookDesc, bookObj["description"])
+			assert.NotContains(t, bookObj, "created_by")
+			assert.NotContains(t, bookObj, "deleted_at")
 
 			catObj, ok := payload["category"].(map[string]any)
 			require.True(t, ok, "category should serialize as a category object")
@@ -293,6 +318,7 @@ func TestRepositoryFind(t *testing.T) {
 					{
 						entryID.String(), 9600.42, "P90 5.7x28mm ammunition crates (5000 rounds)",
 						bookID.String(), catID.String(), locID.String(), carterID.String(), now, nil, nil,
+						bookID.String(), "Year 2026", "The book for year of 2026", now, nil, nil,
 						catID.String(), "Artifact Research", "Tools and resources for archaeological analysis", "#2196F3", "microscope", now, nil,
 						locID.String(), "Gate Room (Sub-Level 28)", "Stargate Operation Room", "Sub-Level 28, Cheyenne Mountain Complex, CO, USA", now, nil,
 						carterID.String(), "samantha.carter@sgc.example.com", "Samantha", "Carter", "Major", int64(user.RoleAdmin),
@@ -313,6 +339,10 @@ func TestRepositoryFind(t *testing.T) {
 	assert.Equal(t, entryID, entity.Id)
 	assert.Equal(t, 9600.42, entity.Amount)
 	assert.Equal(t, bookID, entity.BookId)
+	require.NotNil(t, entity.Book)
+	assert.Equal(t, bookID, entity.Book.Id)
+	assert.Equal(t, "Year 2026", entity.Book.Name)
+	assert.Nil(t, entity.Book.CreatedBy)
 	assert.Equal(t, catID, entity.CategoryId)
 	require.NotNil(t, entity.Category)
 	assert.Equal(t, catID, entity.Category.Id)
@@ -338,6 +368,7 @@ func TestRepositoryFind(t *testing.T) {
 	assert.Equal(t, "Major", *entity.CreatedBy.Position)
 	assert.Equal(t, user.RoleAdmin, entity.CreatedBy.Role)
 	require.Len(t, conn.queries, 1)
+	assert.Contains(t, conn.queries[0], "JOIN books AS b ON b.id = e.book_id")
 	assert.Contains(t, conn.queries[0], "JOIN categories AS c ON c.id = e.category_id")
 	assert.Contains(t, conn.queries[0], "JOIN locations AS l ON l.id = e.location_id")
 	assert.Contains(t, conn.queries[0], "JOIN users AS u ON u.id = e.created_by")
@@ -364,6 +395,7 @@ func TestRepositoryFindMany(t *testing.T) {
 					{
 						entry1ID.String(), 9600.42, "P90 5.7x28mm ammunition crates (5000 rounds)",
 						bookID.String(), cat1ID.String(), loc1ID.String(), carterID.String(), now, nil, nil,
+						bookID.String(), "Year 2026", "The book for year of 2026", now, nil, nil,
 						cat1ID.String(), "Artifact Research", "Tools and resources for archaeological analysis", "#2196F3", "microscope", now, nil,
 						loc1ID.String(), "Gate Room (Sub-Level 28)", "Stargate Operation Room", "Sub-Level 28, Cheyenne Mountain Complex, CO, USA", now, nil,
 						carterID.String(), "samantha.carter@sgc.example.com", "Samantha", "Carter", "Major", int64(user.RoleAdmin),
@@ -372,6 +404,7 @@ func TestRepositoryFindMany(t *testing.T) {
 					{
 						entry2ID.String(), 399.54, "C4 plastic explosives block for off-world gate destruction",
 						bookID.String(), cat2ID.String(), loc2ID.String(), tealcID.String(), now, nil, nil,
+						bookID.String(), "Year 2026", "The book for year of 2026", now, nil, nil,
 						cat2ID.String(), "Mess Hall Provisions", "Candles and Jaffa cakes", "#FF9800", "utensils", now, nil,
 						loc2ID.String(), "Beta Site", "Secondary backup off-world facility", "P4X-639 Sector 4", now, nil,
 						tealcID.String(), "tealc.of.chulak@sgc.example.com", "Teal'c", "Chulak", nil, int64(user.RoleDefault),
@@ -404,17 +437,21 @@ func TestRepositoryFindMany(t *testing.T) {
 
 	first := (*entities)[0]
 	second := (*entities)[1]
+	require.NotNil(t, first.Book)
 	require.NotNil(t, first.Category)
 	require.NotNil(t, first.Location)
 	require.NotNil(t, first.CreatedBy)
+	assert.Equal(t, "Year 2026", first.Book.Name)
 	assert.Equal(t, "Artifact Research", first.Category.Name)
 	assert.Equal(t, "Gate Room (Sub-Level 28)", first.Location.Name)
 	assert.Equal(t, carterID, first.CreatedBy.Id)
 	assert.Equal(t, "Samantha", first.CreatedBy.Name)
 
+	require.NotNil(t, second.Book)
 	require.NotNil(t, second.Category)
 	require.NotNil(t, second.Location)
 	require.NotNil(t, second.CreatedBy)
+	assert.Equal(t, "Year 2026", second.Book.Name)
 	assert.Equal(t, "Mess Hall Provisions", second.Category.Name)
 	assert.Equal(t, "Beta Site", second.Location.Name)
 	assert.Equal(t, tealcID, second.CreatedBy.Id)
@@ -422,6 +459,7 @@ func TestRepositoryFindMany(t *testing.T) {
 	assert.Nil(t, second.CreatedBy.Position)
 
 	require.Len(t, conn.queries, 2)
+	assert.Contains(t, conn.queries[0], "JOIN books AS b ON b.id = e.book_id")
 	assert.Contains(t, conn.queries[0], "JOIN categories AS c ON c.id = e.category_id")
 	assert.Contains(t, conn.queries[0], "JOIN locations AS l ON l.id = e.location_id")
 	assert.Contains(t, conn.queries[0], "JOIN users AS u ON u.id = e.created_by")
@@ -478,6 +516,7 @@ func TestRepositoryFindManyByRelation(t *testing.T) {
 							{
 								entryID.String(), 9600.42, "P90 5.7x28mm ammunition crates (5000 rounds)",
 								bookID.String(), catID.String(), locID.String(), carterID.String(), now, nil, nil,
+								bookID.String(), "Year 2026", "The book for year of 2026", now, nil, nil,
 								catID.String(), "Artifact Research", "Tools and resources for archaeological analysis", "#2196F3", "microscope", now, nil,
 								locID.String(), "Gate Room (Sub-Level 28)", "Stargate Operation Room", "Sub-Level 28, Cheyenne Mountain Complex, CO, USA", now, nil,
 								carterID.String(), "samantha.carter@sgc.example.com", "Samantha", "Carter", "Major", int64(user.RoleAdmin),
@@ -501,6 +540,7 @@ func TestRepositoryFindManyByRelation(t *testing.T) {
 			assert.Equal(t, 1, count)
 			require.NotNil(t, entities)
 			require.Len(t, *entities, 1)
+			require.NotNil(t, (*entities)[0].Book)
 			require.NotNil(t, (*entities)[0].Category)
 			require.NotNil(t, (*entities)[0].Location)
 			require.Len(t, conn.queries, 2)
@@ -588,6 +628,7 @@ func TestRepositoryCreate(t *testing.T) {
 								hydratedID.String(), tt.model.Amount, tt.expectDesc,
 								tt.model.BookId.String(), tt.model.CategoryId.String(), tt.model.LocationId.String(),
 								carterID.String(), now, nil, nil,
+								tt.model.BookId.String(), "Year 2026", "The book for year of 2026", now, nil, nil,
 								tt.model.CategoryId.String(), "Artifact Research", "Tools and resources for archaeological analysis", "#2196F3", "microscope", now, nil,
 								tt.model.LocationId.String(), "Gate Room (Sub-Level 28)", "Stargate Operation Room", "Sub-Level 28, Cheyenne Mountain Complex, CO, USA", now, nil,
 								carterID.String(), "samantha.carter@sgc.example.com", "Samantha", "Carter", "Major", int64(user.RoleAdmin),
@@ -615,6 +656,8 @@ func TestRepositoryCreate(t *testing.T) {
 			assert.NotEqual(t, uuid.Nil, entity.Id)
 			assert.Equal(t, tt.model.Amount, entity.Amount)
 			assert.Equal(t, tt.model.BookId, entity.BookId)
+			require.NotNil(t, entity.Book)
+			assert.Equal(t, "Year 2026", entity.Book.Name)
 			assert.Equal(t, tt.model.CategoryId, entity.CategoryId)
 			require.NotNil(t, entity.Category)
 			assert.Equal(t, "Artifact Research", entity.Category.Name)
@@ -635,6 +678,7 @@ func TestRepositoryCreate(t *testing.T) {
 			assert.Equal(t, tt.model.LocationId.String(), conn.lastArgs[5].Value)
 			assert.Equal(t, carterID.String(), conn.lastArgs[6].Value)
 			require.Len(t, conn.queries, 1)
+			assert.Contains(t, conn.queries[0], "JOIN books AS b ON b.id = e.book_id")
 			assert.Contains(t, conn.queries[0], "JOIN categories AS c ON c.id = e.category_id")
 			assert.Contains(t, conn.queries[0], "JOIN locations AS l ON l.id = e.location_id")
 			assert.Contains(t, conn.queries[0], "JOIN users AS u ON u.id = e.created_by")
@@ -658,13 +702,17 @@ func TestRepositoryUpdate(t *testing.T) {
 		expectErr bool
 	}{
 		{
-			name: "Updates entry fields with hydrated category, location, and creator",
+			name: "Updates entry fields with hydrated book, category, location, and creator",
 			entry: &Entry{
 				Id:          entryID,
 				Amount:      10250.75,
 				Description: &desc,
 				BookId:      bookID,
-				CategoryId:  catID,
+				Book: &book.Book{
+					Id:   bookID,
+					Name: "Year 2026",
+				},
+				CategoryId: catID,
 				Category: &category.Category{
 					Id:   catID,
 					Name: "Artifact Research",

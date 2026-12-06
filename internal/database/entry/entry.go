@@ -11,6 +11,7 @@ import (
 	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/jurgisjaska/binbogami/internal/api/models"
 	"github.com/jurgisjaska/binbogami/internal/database"
+	"github.com/jurgisjaska/binbogami/internal/database/book"
 	"github.com/jurgisjaska/binbogami/internal/database/category"
 	"github.com/jurgisjaska/binbogami/internal/database/location"
 	"github.com/jurgisjaska/binbogami/internal/database/user"
@@ -32,7 +33,8 @@ type (
 		Amount      float64   `db:"amount" json:"amount"`
 		Description *string   `db:"description" json:"description"`
 
-		BookId      uuid.UUID          `db:"book_id" json:"book_id"`
+		BookId      uuid.UUID          `db:"book_id" json:"-"`
+		Book        *book.Book         `db:"book" json:"book"`
 		CategoryId  uuid.UUID          `db:"category_id" json:"-"`
 		Category    *category.Category `db:"category" json:"category"`
 		LocationId  uuid.UUID          `db:"location_id" json:"-"`
@@ -60,6 +62,7 @@ var sortable = map[string]bool{
 
 func selectColumns() []string {
 	cols := []string{"e.*"}
+	cols = append(cols, book.SelectColumns("b", "book")...)
 	cols = append(cols, category.SelectColumns("c", "category")...)
 	cols = append(cols, location.SelectColumns("l", "location")...)
 	cols = append(cols, user.SelectColumns("u", "created_by_user")...)
@@ -76,6 +79,7 @@ func (r *Repository) Find(id uuid.UUID) (*Entry, error) {
 	query := fmt.Sprintf(`
 		SELECT %s
 		FROM entries AS e
+		JOIN books AS b ON b.id = e.book_id
 		JOIN categories AS c ON c.id = e.category_id
 		JOIN locations AS l ON l.id = e.location_id
 		JOIN users AS u ON u.id = e.created_by
@@ -94,6 +98,7 @@ func (r *Repository) FindMany(request *api.Request, filter *database.Filter) (*E
 	entries := &Entries{}
 	base := squirrel.Select(selectColumns()...).
 		From("entries AS e").
+		Join("books AS b ON b.id = e.book_id").
 		Join("categories AS c ON c.id = e.category_id").
 		Join("locations AS l ON l.id = e.location_id").
 		Join("users AS u ON u.id = e.created_by").

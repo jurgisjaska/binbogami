@@ -163,6 +163,7 @@ func (h *Entry) update(c *echo.Context) error {
 		return c.JSON(http.StatusUnprocessableEntity, api.Error("book is closed"))
 	}
 
+	bookEntity := currentBook
 	if request.BookId != entity.BookId {
 		targetBook, err := h.bookRepository.Find(request.BookId)
 		if err != nil {
@@ -173,6 +174,7 @@ func (h *Entry) update(c *echo.Context) error {
 			h.auditlog.Warn("entry update error: target book is closed", "entry_id", id, "book_id", request.BookId)
 			return c.JSON(http.StatusUnprocessableEntity, api.Error("book is closed"))
 		}
+		bookEntity = targetBook
 	}
 
 	categoryEntity, err := h.categoryRepository.Find(request.CategoryId)
@@ -190,6 +192,14 @@ func (h *Entry) update(c *echo.Context) error {
 	entity.Amount = request.Amount
 	entity.Description = request.Description
 	entity.BookId = request.BookId
+	entity.Book = &book.Book{
+		Id:          bookEntity.Id,
+		Name:        bookEntity.Name,
+		Description: bookEntity.Description,
+		CreatedAt:   bookEntity.CreatedAt,
+		UpdatedAt:   bookEntity.UpdatedAt,
+		ClosedAt:    bookEntity.ClosedAt,
+	}
 	entity.CategoryId = request.CategoryId
 	entity.Category = &category.Category{
 		Id:          categoryEntity.Id,

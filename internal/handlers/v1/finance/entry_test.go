@@ -14,6 +14,7 @@ import (
 	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/jurgisjaska/binbogami/internal/api/models"
 	"github.com/jurgisjaska/binbogami/internal/database"
+	"github.com/jurgisjaska/binbogami/internal/database/book"
 	"github.com/jurgisjaska/binbogami/internal/database/category"
 	"github.com/jurgisjaska/binbogami/internal/database/entry"
 	"github.com/jurgisjaska/binbogami/internal/database/location"
@@ -120,7 +121,12 @@ func (m *mockEntryRepository) Create(e *models.Entry) (*entry.Entry, error) {
 		Amount:      e.Amount,
 		Description: e.Description,
 		BookId:      e.BookId,
-		CategoryId:  e.CategoryId,
+		Book: &book.Book{
+			Id:        e.BookId,
+			Name:      "Year 2026",
+			CreatedAt: time.Now(),
+		},
+		CategoryId: e.CategoryId,
 		Category: &category.Category{
 			Id:        e.CategoryId,
 			Name:      "Mission Supplies",
@@ -195,6 +201,11 @@ func createEntryTestFixtures() map[uuid.UUID]*entry.Entry {
 		CreatedAt: now,
 	}
 
+	bk := &book.Book{
+		Id:        bookID,
+		Name:      "Year 2026",
+		CreatedAt: now,
+	}
 	cat1 := &category.Category{
 		Id:        cat1ID,
 		Name:      "Artifact Research",
@@ -230,6 +241,7 @@ func createEntryTestFixtures() map[uuid.UUID]*entry.Entry {
 			Amount:      9600.42,
 			Description: &desc1,
 			BookId:      bookID,
+			Book:        bk,
 			CategoryId:  cat1ID,
 			Category:    cat1,
 			LocationId:  loc1ID,
@@ -243,6 +255,7 @@ func createEntryTestFixtures() map[uuid.UUID]*entry.Entry {
 			Amount:      399.54,
 			Description: &desc2,
 			BookId:      bookID,
+			Book:        bk,
 			CategoryId:  cat2ID,
 			Category:    cat2,
 			LocationId:  loc2ID,
@@ -256,6 +269,7 @@ func createEntryTestFixtures() map[uuid.UUID]*entry.Entry {
 			Amount:      2353.31,
 			Description: &descDeleted,
 			BookId:      bookID,
+			Book:        bk,
 			CategoryId:  cat1ID,
 			Category:    cat1,
 			LocationId:  loc1ID,
@@ -331,7 +345,7 @@ func TestEntryIndex(t *testing.T) {
 			targetURL:      "/v1/entries",
 			mockRepo:       &mockEntryRepository{entries: createEntryTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"P90 5.7x28mm ammunition crates", "C4 plastic explosives block", `"category":{"id":`, "Artifact Research", `"location":{"id":`, "Gate Room (Sub-Level 28)", `"created_by":{"id":`, "samantha.carter@sgc.example.com", "tealc.of.chulak@sgc.example.com"},
+			expectInBody:   []string{"P90 5.7x28mm ammunition crates", "C4 plastic explosives block", `"book":{"id":`, "Year 2026", `"category":{"id":`, "Artifact Research", `"location":{"id":`, "Gate Room (Sub-Level 28)", `"created_by":{"id":`, "samantha.carter@sgc.example.com", "tealc.of.chulak@sgc.example.com"},
 		},
 		{
 			name:           "Database error on FindMany",
@@ -380,7 +394,7 @@ func TestEntryShow(t *testing.T) {
 			targetURL:      "/v1/entries/10000000-0000-4000-8000-000000000001",
 			mockRepo:       &mockEntryRepository{entries: createEntryTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"10000000-0000-4000-8000-000000000001", "P90 5.7x28mm ammunition crates", `"category":{"id":`, "Artifact Research", `"location":{"id":`, "Gate Room (Sub-Level 28)", `"created_by":{"id":`, "samantha.carter@sgc.example.com"},
+			expectInBody:   []string{"10000000-0000-4000-8000-000000000001", "P90 5.7x28mm ammunition crates", `"book":{"id":`, "Year 2026", `"category":{"id":`, "Artifact Research", `"location":{"id":`, "Gate Room (Sub-Level 28)", `"created_by":{"id":`, "samantha.carter@sgc.example.com"},
 		},
 		{
 			name:           "Show non-existent entry UUID",
@@ -473,10 +487,12 @@ func TestEntryCreate(t *testing.T) {
 			mockCatRepo:    &mockCategoryRepository{categories: createCategoryTestFixtures()},
 			mockLocRepo:    &mockLocationRepository{locations: createLocationTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"Naquadah generator Mark II refit", "4143.56", openBookID, `"category":{"id":"` + activeCatID + `"`, `"location":{"id":"` + activeLocID + `"`, `"created_by":{"id":"` + carterID.String() + `"`, "samantha.carter@sgc.example.com"},
+			expectInBody:   []string{"Naquadah generator Mark II refit", "4143.56", `"book":{"id":"` + openBookID + `"`, `"category":{"id":"` + activeCatID + `"`, `"location":{"id":"` + activeLocID + `"`, `"created_by":{"id":"` + carterID.String() + `"`, "samantha.carter@sgc.example.com"},
 			verifyCreated: func(t *testing.T, repo *mockEntryRepository) {
 				require.NotNil(t, repo.lastCreated)
 				assert.Equal(t, 4143.56, repo.lastCreated.Amount)
+				require.NotNil(t, repo.lastCreated.Book)
+				assert.Equal(t, uuid.MustParse(openBookID), repo.lastCreated.Book.Id)
 				require.NotNil(t, repo.lastCreated.Category)
 				assert.Equal(t, uuid.MustParse(activeCatID), repo.lastCreated.Category.Id)
 				require.NotNil(t, repo.lastCreated.Location)
@@ -763,10 +779,13 @@ func TestEntryUpdate(t *testing.T) {
 			mockCatRepo:    &mockCategoryRepository{categories: createCategoryTestFixtures()},
 			mockLocRepo:    &mockLocationRepository{locations: createLocationTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{entry1ID, "10250.75", "Updated P90 ammunition order", `"category":{"id":"` + activeCatID + `"`, "Mission Supplies", `"location":{"id":"` + activeLocID + `"`, "Cheyenne Mountain Complex", `"created_by":{"id":`, "samantha.carter@sgc.example.com"},
+			expectInBody:   []string{entry1ID, "10250.75", "Updated P90 ammunition order", `"book":{"id":"` + openBookID + `"`, "Year 2026", `"category":{"id":"` + activeCatID + `"`, "Mission Supplies", `"location":{"id":"` + activeLocID + `"`, "Cheyenne Mountain Complex", `"created_by":{"id":`, "samantha.carter@sgc.example.com"},
 			verifyUpdated: func(t *testing.T, repo *mockEntryRepository) {
 				require.NotNil(t, repo.lastUpdated)
 				assert.Equal(t, 10250.75, repo.lastUpdated.Amount)
+				require.NotNil(t, repo.lastUpdated.Book)
+				assert.Equal(t, "Year 2026", repo.lastUpdated.Book.Name)
+				assert.Nil(t, repo.lastUpdated.Book.CreatedBy)
 				assert.Equal(t, uuid.MustParse(activeCatID), repo.lastUpdated.CategoryId)
 				require.NotNil(t, repo.lastUpdated.Category)
 				assert.Equal(t, "Mission Supplies", repo.lastUpdated.Category.Name)
@@ -787,10 +806,13 @@ func TestEntryUpdate(t *testing.T) {
 			mockCatRepo:    &mockCategoryRepository{categories: createCategoryTestFixtures()},
 			mockLocRepo:    &mockLocationRepository{locations: createLocationTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{entry1ID, otherOpenBookID, "-512.25"},
+			expectInBody:   []string{entry1ID, `"book":{"id":"` + otherOpenBookID + `"`, "Year 2026 - Off-World Trade", "-512.25"},
 			verifyUpdated: func(t *testing.T, repo *mockEntryRepository) {
 				require.NotNil(t, repo.lastUpdated)
 				assert.Equal(t, uuid.MustParse(otherOpenBookID), repo.lastUpdated.BookId)
+				require.NotNil(t, repo.lastUpdated.Book)
+				assert.Equal(t, "Year 2026 - Off-World Trade & Barter", repo.lastUpdated.Book.Name)
+				assert.Nil(t, repo.lastUpdated.Book.CreatedBy)
 				assert.Nil(t, repo.lastUpdated.Description)
 				assert.NotNil(t, repo.lastUpdated.UpdatedAt)
 			},

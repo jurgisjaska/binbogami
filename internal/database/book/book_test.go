@@ -245,6 +245,18 @@ func TestStatusQuery(t *testing.T) {
 	}
 }
 
+func TestSelectColumns(t *testing.T) {
+	columns := SelectColumns("b", "book")
+	assert.Equal(t, []string{
+		"b.id AS `book.id`",
+		"b.name AS `book.name`",
+		"b.description AS `book.description`",
+		"b.created_at AS `book.created_at`",
+		"b.updated_at AS `book.updated_at`",
+		"b.closed_at AS `book.closed_at`",
+	}, columns)
+}
+
 func TestSortable(t *testing.T) {
 	expectedFields := []string{"name", "description", "created_at", "closed_at"}
 	for _, field := range expectedFields {
