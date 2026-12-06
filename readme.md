@@ -20,11 +20,11 @@ Binbogami is designed with a service-oriented architecture (SOA). Each service h
 
 Local infrastructure services run in Docker via [compose.yaml](file:///Users/jurgis/Develop/binbogami/compose.yaml):
 
-- **MariaDB 12.3**: Primary relational database (port `3306`).
-- **Redis 8**: In-memory broker for asynchronous background workers (port `6379`).
-- **SeaweedFS**: S3-compatible distributed object storage for receipt images and file uploads (ports `8333`, `8888`, `9333`).
-- **Grafana Loki 3.7 & Grafana 13.0**: Centralized logging system via custom Go `slog` handler and dashboard visualization (ports `3100`, `3000`).
-- **Mailpit**: Local SMTP server (port `1025`) and web interface (port `8025`) for email delivery testing.
+- **MariaDB 12.3**: Primary relational database (port `3306`; connect with the `mysql` CLI).
+- **Redis 8**: In-memory broker for asynchronous background workers (port `6379`; connect with `redis-cli`).
+- **SeaweedFS**: S3-compatible distributed object storage for receipt images and file uploads ([S3 endpoint](http://localhost:8333), [Filer file browser](http://localhost:8888), [Master dashboard](http://localhost:9333)).
+- **Grafana Loki 3.7 & Grafana 13.0**: Centralized logging system via custom Go `slog` handler and dashboard visualization ([Loki endpoint](http://localhost:3100), [Grafana](http://localhost:3000)).
+- **Mailpit**: Local SMTP server (port `1025`) and [web interface](http://localhost:8025) for email delivery testing.
 
 ## User Interfaces
 
