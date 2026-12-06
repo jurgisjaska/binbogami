@@ -16,6 +16,7 @@ type (
 	EntryRepository interface {
 		Find(id uuid.UUID) (*Entry, error)
 		FindMany(request *api.Request, filter *database.Filter) (*Entries, int, error)
+		FindManyByBook(id uuid.UUID, request *api.Request) (*Entries, int, error)
 		FindManyByCategory(id uuid.UUID, request *api.Request) (*Entries, int, error)
 		FindManyByLocation(id uuid.UUID, request *api.Request) (*Entries, int, error)
 		Create(e *models.Entry) (*Entry, error)
@@ -97,6 +98,11 @@ func (r *Repository) FindMany(request *api.Request, filter *database.Filter) (*E
 	}
 
 	return entries, count, nil
+}
+
+func (r *Repository) FindManyByBook(id uuid.UUID, request *api.Request) (*Entries, int, error) {
+	f := database.Filter{Field: "book_id", Id: id}
+	return r.FindMany(request, &f)
 }
 
 func (r *Repository) FindManyByCategory(id uuid.UUID, request *api.Request) (*Entries, int, error) {
