@@ -1,0 +1,812 @@
+package receipt
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jurgisjaska/binbogami/internal/api"
+	receiptdb "github.com/jurgisjaska/binbogami/internal/database/receipt"
+	"github.com/jurgisjaska/binbogami/internal/database/user"
+	v1 "github.com/jurgisjaska/binbogami/internal/handlers/v1"
+	"github.com/labstack/echo/v5"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+type mockReceiptRepository struct {
+	receipts       map[uuid.UUID]*receiptdb.Receipt
+	failOnFind     bool
+	failOnFindMany bool
+	failOnCreate   bool
+	failOnUpdate   bool
+	lastCreated    *receiptdb.Receipt
+	lastUpdated    *receiptdb.Receipt
+}
+
+func (m *mockReceiptRepository) Find(id uuid.UUID) (*receiptdb.Receipt, error) {
+	if m.failOnFind {
+		return nil, errors.New("database error finding receipt")
+	}
+	r, ok := m.receipts[id]
+	if !ok || r.DeletedAt != nil {
+		return nil, errors.New("receipt not found")
+	}
+	return r, nil
+}
+
+func (m *mockReceiptRepository) FindMany(_ *api.Request) (*receiptdb.Receipts, int, error) {
+	if m.failOnFindMany {
+		return nil, 0, errors.New("database error finding receipts")
+	}
+	var res receiptdb.Receipts
+	for _, r := range m.receipts {
+		if r.DeletedAt != nil {
+			continue
+		}
+		res = append(res, *r)
+	}
+	return &res, len(res), nil
+}
+
+func (m *mockReceiptRepository) Create(r *receiptdb.Receipt) error {
+	if m.failOnCreate {
+		return errors.New("database error creating receipt")
+	}
+	if m.receipts == nil {
+		m.receipts = map[uuid.UUID]*receiptdb.Receipt{}
+	}
+	copyEntity := *r
+	m.receipts[r.Id] = &copyEntity
+	m.lastCreated = &copyEntity
+	return nil
+}
+
+func (m *mockReceiptRepository) Update(r *receiptdb.Receipt) error {
+	if m.failOnUpdate {
+		return errors.New("database error updating receipt")
+	}
+	if m.receipts == nil {
+		m.receipts = map[uuid.UUID]*receiptdb.Receipt{}
+	}
+	copyEntity := *r
+	m.receipts[r.Id] = &copyEntity
+	m.lastUpdated = &copyEntity
+	return nil
+}
+
+type mockStorage struct {
+	uploadErr       error
+	deleteErr       error
+	lastUploadKey   string
+	lastContentType string
+	lastUploadBody  []byte
+	deletedKeys     []string
+}
+
+func (m *mockStorage) Upload(_ context.Context, key string, body io.Reader, contentType string) (string, error) {
+	m.lastUploadKey = key
+	m.lastContentType = contentType
+	if body != nil {
+		b, _ := io.ReadAll(body)
+		m.lastUploadBody = b
+	}
+	if m.uploadErr != nil {
+		return "", m.uploadErr
+	}
+	return key, nil
+}
+
+func (m *mockStorage) Download(_ context.Context, _ string) ([]byte, error) {
+	return m.lastUploadBody, nil
+}
+
+func (m *mockStorage) Delete(_ context.Context, key string) error {
+	m.deletedKeys = append(m.deletedKeys, key)
+	return m.deleteErr
+}
+
+type mockEnqueuer struct {
+	enqueueErr    error
+	lastReceiptID uuid.UUID
+	enqueueCalls  int
+	ocrCalls      int
+	aiCalls       int
+}
+
+func (m *mockEnqueuer) EnqueueOCR(_ context.Context, receiptID uuid.UUID) error {
+	m.enqueueCalls++
+	m.ocrCalls++
+	m.lastReceiptID = receiptID
+	return m.enqueueErr
+}
+
+func (m *mockEnqueuer) EnqueueAI(_ context.Context, receiptID uuid.UUID) error {
+	m.enqueueCalls++
+	m.aiCalls++
+	m.lastReceiptID = receiptID
+	return m.enqueueErr
+}
+
+func (m *mockEnqueuer) Close() error { return nil }
+
+func withReceiptAuthUser(userID uuid.UUID) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			v1.SetActiveUser(c, &user.User{Id: userID})
+			return next(c)
+		}
+	}
+}
+
+func createReceiptTestFixtures() map[uuid.UUID]*receiptdb.Receipt {
+	carterID := uuid.MustParse("1adcdaf6-b21c-11ee-9a7a-5ab75f0c1cab")
+	now := time.Now()
+	id1 := uuid.MustParse("a0000000-0000-4000-8000-000000000009")
+	id2 := uuid.MustParse("a0000000-0000-4000-8000-00000000000a")
+	deletedID := uuid.MustParse("a0000000-0000-4000-8000-00000000000f")
+
+	return map[uuid.UUID]*receiptdb.Receipt{
+		id1: {
+			Id:        id1,
+			FilePath:  "receipts/2026/03/kgg6_dialer_parts_invoice.png",
+			FileName:  "kgg6_dialer_parts_invoice.png",
+			MimeType:  "image/png",
+			Processor: receiptdb.ProcessorOCR,
+			Status:    receiptdb.StatusPending,
+			CreatedBy: carterID,
+			CreatedAt: now,
+		},
+		id2: {
+			Id:        id2,
+			FilePath:  "receipts/2026/03/iris_blade_second_replacement.pdf",
+			FileName:  "iris_blade_second_replacement.pdf",
+			MimeType:  "application/pdf",
+			Processor: receiptdb.ProcessorAI,
+			Status:    receiptdb.StatusProcessing,
+			CreatedBy: carterID,
+			CreatedAt: now,
+		},
+		deletedID: {
+			Id:        deletedID,
+			FilePath:  "receipts/2026/01/archived_nid_invoice.jpg",
+			FileName:  "archived_nid_invoice.jpg",
+			MimeType:  "image/jpeg",
+			Processor: receiptdb.ProcessorOCR,
+			Status:    receiptdb.StatusDone,
+			CreatedBy: carterID,
+			CreatedAt: now,
+			DeletedAt: &now,
+		},
+	}
+}
+
+func buildMultipartRequest(t *testing.T, targetURL, fieldName, fileName string, content []byte, formFields map[string]string) *http.Request {
+	t.Helper()
+	var buf bytes.Buffer
+	writer := multipart.NewWriter(&buf)
+	if fieldName != "" {
+		part, err := writer.CreateFormFile(fieldName, fileName)
+		require.NoError(t, err)
+		_, err = part.Write(content)
+		require.NoError(t, err)
+	}
+	for k, v := range formFields {
+		require.NoError(t, writer.WriteField(k, v))
+	}
+	require.NoError(t, writer.Close())
+
+	if targetURL == "" {
+		targetURL = "/v1/receipts"
+	}
+	req := httptest.NewRequest(http.MethodPost, targetURL, &buf)
+	req.Header.Set(echo.HeaderContentType, writer.FormDataContentType())
+	return req
+}
+
+// minimal valid magic byte payloads recognized by http.DetectContentType
+var (
+	samplePNG  = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0x00, 0x00, 0x00, 0x0d}
+	sampleJPEG = []byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 0x01}
+	samplePDF  = []byte("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n")
+)
+
+func TestReceiptIndex(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+
+	tests := []struct {
+		name           string
+		mockRepo       *mockReceiptRepository
+		expectedStatus int
+		expectInBody   []string
+		notInBody      []string
+	}{
+		{
+			name:           "Returns active receipts",
+			mockRepo:       &mockReceiptRepository{receipts: createReceiptTestFixtures()},
+			expectedStatus: http.StatusOK,
+			expectInBody:   []string{"kgg6_dialer_parts_invoice.png", "iris_blade_second_replacement.pdf"},
+			notInBody:      []string{"archived_nid_invoice.jpg"},
+		},
+		{
+			name:           "Database error returns 500",
+			mockRepo:       &mockReceiptRepository{failOnFindMany: true},
+			expectedStatus: http.StatusInternalServerError,
+			expectInBody:   []string{"failed to find receipts"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := echo.New()
+			g := e.Group("/v1")
+			h := &Receipt{
+				echo:       g,
+				repository: tt.mockRepo,
+				auditlog:   logger,
+			}
+			g.GET("/receipts", h.index)
+
+			req := httptest.NewRequest(http.MethodGet, "/v1/receipts", nil)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.expectedStatus, rec.Code)
+			for _, exp := range tt.expectInBody {
+				assert.Contains(t, rec.Body.String(), exp)
+			}
+			for _, notExp := range tt.notInBody {
+				assert.NotContains(t, rec.Body.String(), notExp)
+			}
+		})
+	}
+}
+
+func TestReceiptShow(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+
+	tests := []struct {
+		name           string
+		targetURL      string
+		mockRepo       *mockReceiptRepository
+		expectedStatus int
+		expectInBody   []string
+	}{
+		{
+			name:           "Shows existing active receipt",
+			targetURL:      "/v1/receipts/a0000000-0000-4000-8000-000000000009",
+			mockRepo:       &mockReceiptRepository{receipts: createReceiptTestFixtures()},
+			expectedStatus: http.StatusOK,
+			expectInBody:   []string{"a0000000-0000-4000-8000-000000000009", "kgg6_dialer_parts_invoice.png"},
+		},
+		{
+			name:           "Invalid UUID returns 400",
+			targetURL:      "/v1/receipts/not-a-uuid",
+			mockRepo:       &mockReceiptRepository{receipts: createReceiptTestFixtures()},
+			expectedStatus: http.StatusBadRequest,
+			expectInBody:   []string{"incorrect receipt"},
+		},
+		{
+			name:           "Deleted receipt returns 404",
+			targetURL:      "/v1/receipts/a0000000-0000-4000-8000-00000000000f",
+			mockRepo:       &mockReceiptRepository{receipts: createReceiptTestFixtures()},
+			expectedStatus: http.StatusNotFound,
+			expectInBody:   []string{"receipt not found"},
+		},
+		{
+			name:           "Missing receipt returns 404",
+			targetURL:      "/v1/receipts/00000000-0000-0000-0000-000000000000",
+			mockRepo:       &mockReceiptRepository{receipts: createReceiptTestFixtures()},
+			expectedStatus: http.StatusNotFound,
+			expectInBody:   []string{"receipt not found"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := echo.New()
+			g := e.Group("/v1")
+			h := &Receipt{
+				echo:       g,
+				repository: tt.mockRepo,
+				auditlog:   logger,
+			}
+			g.GET("/receipts/:id", h.show)
+
+			req := httptest.NewRequest(http.MethodGet, tt.targetURL, nil)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.expectedStatus, rec.Code)
+			for _, exp := range tt.expectInBody {
+				assert.Contains(t, rec.Body.String(), exp)
+			}
+		})
+	}
+}
+
+func TestReceiptCreate(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	carterID := uuid.MustParse("1adcdaf6-b21c-11ee-9a7a-5ab75f0c1cab")
+
+	tests := []struct {
+		name           string
+		authUserID     *uuid.UUID
+		targetURL      string
+		fieldName      string
+		fileName       string
+		content        []byte
+		formFields     map[string]string
+		maxBytes       int64
+		mockRepo       *mockReceiptRepository
+		mockStore      *mockStorage
+		mockQueue      *mockEnqueuer
+		expectedStatus int
+		expectInBody   []string
+		verify         func(t *testing.T, repo *mockReceiptRepository, store *mockStorage, q *mockEnqueuer)
+	}{
+		{
+			name:           "Uploads PNG receipt image and enqueues OCR event by default",
+			authUserID:     &carterID,
+			fieldName:      "file",
+			fileName:       "sg1_expense_report.png",
+			content:        samplePNG,
+			mockRepo:       &mockReceiptRepository{},
+			mockStore:      &mockStorage{},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusOK,
+			expectInBody:   []string{"sg1_expense_report.png", "image/png", carterID.String()},
+			verify: func(t *testing.T, repo *mockReceiptRepository, store *mockStorage, q *mockEnqueuer) {
+				require.NotNil(t, repo.lastCreated)
+				assert.Equal(t, receiptdb.ProcessorOCR, repo.lastCreated.Processor)
+				assert.Equal(t, receiptdb.StatusPending, repo.lastCreated.Status)
+				assert.Equal(t, "image/png", store.lastContentType)
+				assert.True(t, strings.HasSuffix(store.lastUploadKey, ".png"))
+				assert.Equal(t, 1, q.enqueueCalls)
+				assert.Equal(t, 1, q.ocrCalls)
+				assert.Equal(t, 0, q.aiCalls)
+				assert.Equal(t, repo.lastCreated.Id, q.lastReceiptID)
+			},
+		},
+		{
+			name:           "Uploads PNG receipt image and enqueues AI event via form field",
+			authUserID:     &carterID,
+			fieldName:      "file",
+			fileName:       "zpm_procurement_invoice.png",
+			content:        samplePNG,
+			formFields:     map[string]string{"processor": "ai"},
+			mockRepo:       &mockReceiptRepository{},
+			mockStore:      &mockStorage{},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusOK,
+			expectInBody:   []string{"zpm_procurement_invoice.png", "image/png", `"processor":"ai"`, carterID.String()},
+			verify: func(t *testing.T, repo *mockReceiptRepository, store *mockStorage, q *mockEnqueuer) {
+				require.NotNil(t, repo.lastCreated)
+				assert.Equal(t, receiptdb.ProcessorAI, repo.lastCreated.Processor)
+				assert.Equal(t, receiptdb.StatusPending, repo.lastCreated.Status)
+				assert.Equal(t, "image/png", store.lastContentType)
+				assert.Equal(t, 1, q.enqueueCalls)
+				assert.Equal(t, 0, q.ocrCalls)
+				assert.Equal(t, 1, q.aiCalls)
+				assert.Equal(t, repo.lastCreated.Id, q.lastReceiptID)
+			},
+		},
+		{
+			name:           "Uploads PDF receipt and enqueues AI event via query param",
+			authUserID:     &carterID,
+			targetURL:      "/v1/receipts?processor=AI",
+			fieldName:      "file",
+			fileName:       "atlantis_expedition_budget.pdf",
+			content:        samplePDF,
+			mockRepo:       &mockReceiptRepository{},
+			mockStore:      &mockStorage{},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusOK,
+			expectInBody:   []string{"atlantis_expedition_budget.pdf", "application/pdf"},
+			verify: func(t *testing.T, repo *mockReceiptRepository, store *mockStorage, q *mockEnqueuer) {
+				require.NotNil(t, repo.lastCreated)
+				assert.Equal(t, "application/pdf", store.lastContentType)
+				assert.Equal(t, 1, q.enqueueCalls)
+				assert.Equal(t, 0, q.ocrCalls)
+				assert.Equal(t, 1, q.aiCalls)
+				assert.Equal(t, repo.lastCreated.Id, q.lastReceiptID)
+			},
+		},
+		{
+			name:           "Form field processor takes precedence over query parameter",
+			authUserID:     &carterID,
+			targetURL:      "/v1/receipts?processor=ocr",
+			fieldName:      "file",
+			fileName:       "prometheus_refit_receipt.jpg",
+			content:        sampleJPEG,
+			formFields:     map[string]string{"processor": " ai "},
+			mockRepo:       &mockReceiptRepository{},
+			mockStore:      &mockStorage{},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusOK,
+			expectInBody:   []string{"prometheus_refit_receipt.jpg", "image/jpeg"},
+			verify: func(t *testing.T, repo *mockReceiptRepository, _ *mockStorage, q *mockEnqueuer) {
+				require.NotNil(t, repo.lastCreated)
+				assert.Equal(t, 1, q.enqueueCalls)
+				assert.Equal(t, 0, q.ocrCalls)
+				assert.Equal(t, 1, q.aiCalls)
+			},
+		},
+		{
+			name:           "Explicit ocr processor enqueues OCR event",
+			authUserID:     &carterID,
+			fieldName:      "file",
+			fileName:       "daedalus_requisition.png",
+			content:        samplePNG,
+			formFields:     map[string]string{"processor": "ocr"},
+			mockRepo:       &mockReceiptRepository{},
+			mockStore:      &mockStorage{},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusOK,
+			expectInBody:   []string{"daedalus_requisition.png", "image/png"},
+			verify: func(t *testing.T, repo *mockReceiptRepository, _ *mockStorage, q *mockEnqueuer) {
+				require.NotNil(t, repo.lastCreated)
+				assert.Equal(t, 1, q.enqueueCalls)
+				assert.Equal(t, 1, q.ocrCalls)
+				assert.Equal(t, 0, q.aiCalls)
+			},
+		},
+		{
+			name:           "Unsupported processor returns 422 without uploading or enqueuing",
+			authUserID:     &carterID,
+			fieldName:      "file",
+			fileName:       "sg1_expense_report.png",
+			content:        samplePNG,
+			formFields:     map[string]string{"processor": "goauld"},
+			mockRepo:       &mockReceiptRepository{},
+			mockStore:      &mockStorage{},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectInBody:   []string{"unsupported receipt processor"},
+			verify: func(t *testing.T, repo *mockReceiptRepository, store *mockStorage, q *mockEnqueuer) {
+				assert.Nil(t, repo.lastCreated)
+				assert.Empty(t, store.lastUploadKey)
+				assert.Equal(t, 0, q.enqueueCalls)
+			},
+		},
+		{
+			name:           "Uploads JPEG receipt image and enqueues OCR event",
+			authUserID:     &carterID,
+			fieldName:      "file",
+			fileName:       "chulak_supply_receipt.jpg",
+			content:        sampleJPEG,
+			mockRepo:       &mockReceiptRepository{},
+			mockStore:      &mockStorage{},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusOK,
+			expectInBody:   []string{"chulak_supply_receipt.jpg", "image/jpeg"},
+			verify: func(t *testing.T, repo *mockReceiptRepository, store *mockStorage, q *mockEnqueuer) {
+				require.NotNil(t, repo.lastCreated)
+				assert.Equal(t, "image/jpeg", store.lastContentType)
+				assert.True(t, strings.HasSuffix(store.lastUploadKey, ".jpg"))
+				assert.Equal(t, 1, q.enqueueCalls)
+			},
+		},
+		{
+			name:           "Uploads PDF receipt and enqueues OCR event",
+			authUserID:     &carterID,
+			fieldName:      "file",
+			fileName:       "sg1_mission_report.pdf",
+			content:        samplePDF,
+			mockRepo:       &mockReceiptRepository{},
+			mockStore:      &mockStorage{},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusOK,
+			expectInBody:   []string{"sg1_mission_report.pdf", "application/pdf"},
+			verify: func(t *testing.T, repo *mockReceiptRepository, store *mockStorage, q *mockEnqueuer) {
+				require.NotNil(t, repo.lastCreated)
+				assert.Equal(t, "application/pdf", store.lastContentType)
+				assert.True(t, strings.HasSuffix(store.lastUploadKey, ".pdf"))
+				assert.Equal(t, 1, q.enqueueCalls)
+				assert.Equal(t, repo.lastCreated.Id, q.lastReceiptID)
+			},
+		},
+		{
+			name:           "Missing auth user returns 401",
+			authUserID:     nil,
+			fieldName:      "file",
+			fileName:       "sg1_expense_report.png",
+			content:        samplePNG,
+			mockRepo:       &mockReceiptRepository{},
+			mockStore:      &mockStorage{},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusUnauthorized,
+			expectInBody:   []string{"invalid authentication token"},
+		},
+		{
+			name:           "Missing file field returns 400",
+			authUserID:     &carterID,
+			fieldName:      "",
+			mockRepo:       &mockReceiptRepository{},
+			mockStore:      &mockStorage{},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusBadRequest,
+			expectInBody:   []string{"receipt file is required"},
+		},
+		{
+			name:           "Empty file returns 422",
+			authUserID:     &carterID,
+			fieldName:      "file",
+			fileName:       "empty.png",
+			content:        []byte{},
+			mockRepo:       &mockReceiptRepository{},
+			mockStore:      &mockStorage{},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectInBody:   []string{"receipt file is empty"},
+		},
+		{
+			name:           "Unsupported file type returns 422",
+			authUserID:     &carterID,
+			fieldName:      "file",
+			fileName:       "malicious.txt",
+			content:        []byte("plain text not an image or pdf"),
+			mockRepo:       &mockReceiptRepository{},
+			mockStore:      &mockStorage{},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectInBody:   []string{"unsupported receipt file type"},
+			verify: func(t *testing.T, _ *mockReceiptRepository, store *mockStorage, q *mockEnqueuer) {
+				assert.Empty(t, store.lastUploadKey)
+				assert.Equal(t, 0, q.enqueueCalls)
+			},
+		},
+		{
+			name:           "Oversized file returns 413",
+			authUserID:     &carterID,
+			fieldName:      "file",
+			fileName:       "huge_scan.pdf",
+			content:        samplePDF,
+			maxBytes:       8,
+			mockRepo:       &mockReceiptRepository{},
+			mockStore:      &mockStorage{},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusRequestEntityTooLarge,
+			expectInBody:   []string{"exceeds maximum allowed size"},
+		},
+		{
+			name:           "Storage upload failure returns 500 without creating DB record or enqueuing",
+			authUserID:     &carterID,
+			fieldName:      "file",
+			fileName:       "sg1_expense_report.png",
+			content:        samplePNG,
+			mockRepo:       &mockReceiptRepository{},
+			mockStore:      &mockStorage{uploadErr: errors.New("seaweedfs offline")},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusInternalServerError,
+			expectInBody:   []string{"failed to store receipt file"},
+			verify: func(t *testing.T, repo *mockReceiptRepository, _ *mockStorage, q *mockEnqueuer) {
+				assert.Nil(t, repo.lastCreated)
+				assert.Equal(t, 0, q.enqueueCalls)
+			},
+		},
+		{
+			name:           "Database failure cleans up uploaded storage object and returns 500",
+			authUserID:     &carterID,
+			fieldName:      "file",
+			fileName:       "sg1_expense_report.png",
+			content:        samplePNG,
+			mockRepo:       &mockReceiptRepository{failOnCreate: true},
+			mockStore:      &mockStorage{},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusInternalServerError,
+			expectInBody:   []string{"failed to create receipt"},
+			verify: func(t *testing.T, _ *mockReceiptRepository, store *mockStorage, q *mockEnqueuer) {
+				require.Len(t, store.deletedKeys, 1)
+				assert.Equal(t, store.lastUploadKey, store.deletedKeys[0])
+				assert.Equal(t, 0, q.enqueueCalls)
+			},
+		},
+		{
+			name:           "Queue failure marks receipt failed and returns 500",
+			authUserID:     &carterID,
+			fieldName:      "file",
+			fileName:       "sg1_mission_report.pdf",
+			content:        samplePDF,
+			mockRepo:       &mockReceiptRepository{},
+			mockStore:      &mockStorage{},
+			mockQueue:      &mockEnqueuer{enqueueErr: errors.New("redis unavailable")},
+			expectedStatus: http.StatusInternalServerError,
+			expectInBody:   []string{"failed to enqueue receipt processing"},
+			verify: func(t *testing.T, repo *mockReceiptRepository, _ *mockStorage, q *mockEnqueuer) {
+				assert.Equal(t, 1, q.enqueueCalls)
+				assert.Equal(t, 1, q.ocrCalls)
+				assert.Equal(t, 0, q.aiCalls)
+				require.NotNil(t, repo.lastUpdated)
+				assert.Equal(t, receiptdb.StatusFailed, repo.lastUpdated.Status)
+				require.NotNil(t, repo.lastUpdated.Error)
+				assert.Equal(t, "redis unavailable", *repo.lastUpdated.Error)
+				assert.NotNil(t, repo.lastUpdated.UpdatedAt)
+			},
+		},
+		{
+			name:           "AI queue failure marks receipt failed and returns 500",
+			authUserID:     &carterID,
+			fieldName:      "file",
+			fileName:       "tokra_invoice.pdf",
+			content:        samplePDF,
+			formFields:     map[string]string{"processor": "ai"},
+			mockRepo:       &mockReceiptRepository{},
+			mockStore:      &mockStorage{},
+			mockQueue:      &mockEnqueuer{enqueueErr: errors.New("redis unavailable")},
+			expectedStatus: http.StatusInternalServerError,
+			expectInBody:   []string{"failed to enqueue receipt processing"},
+			verify: func(t *testing.T, repo *mockReceiptRepository, _ *mockStorage, q *mockEnqueuer) {
+				assert.Equal(t, 1, q.enqueueCalls)
+				assert.Equal(t, 0, q.ocrCalls)
+				assert.Equal(t, 1, q.aiCalls)
+				require.NotNil(t, repo.lastUpdated)
+				assert.Equal(t, receiptdb.ProcessorAI, repo.lastUpdated.Processor)
+				assert.Equal(t, receiptdb.StatusFailed, repo.lastUpdated.Status)
+				require.NotNil(t, repo.lastUpdated.Error)
+				assert.Equal(t, "redis unavailable", *repo.lastUpdated.Error)
+				assert.NotNil(t, repo.lastUpdated.UpdatedAt)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := echo.New()
+			g := e.Group("/v1")
+			if tt.authUserID != nil {
+				g.Use(withReceiptAuthUser(*tt.authUserID))
+			}
+
+			h := &Receipt{
+				echo:       g,
+				repository: tt.mockRepo,
+				storage:    tt.mockStore,
+				enqueuer:   tt.mockQueue,
+				auditlog:   logger,
+				maxBytes:   tt.maxBytes,
+			}
+			g.POST("/receipts", h.create)
+
+			req := buildMultipartRequest(t, tt.targetURL, tt.fieldName, tt.fileName, tt.content, tt.formFields)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.expectedStatus, rec.Code)
+			for _, exp := range tt.expectInBody {
+				assert.Contains(t, rec.Body.String(), exp)
+			}
+			if tt.verify != nil {
+				tt.verify(t, tt.mockRepo, tt.mockStore, tt.mockQueue)
+			}
+		})
+	}
+}
+
+func TestReceiptDestroy(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	activeID := "a0000000-0000-4000-8000-000000000009"
+	deletedID := "a0000000-0000-4000-8000-00000000000f"
+
+	tests := []struct {
+		name           string
+		targetURL      string
+		mockRepo       *mockReceiptRepository
+		expectedStatus int
+		expectInBody   []string
+		verifyDeleted  func(t *testing.T, repo *mockReceiptRepository)
+	}{
+		{
+			name:           "Soft-deletes existing active receipt",
+			targetURL:      "/v1/receipts/" + activeID,
+			mockRepo:       &mockReceiptRepository{receipts: createReceiptTestFixtures()},
+			expectedStatus: http.StatusOK,
+			expectInBody:   []string{activeID, "kgg6_dialer_parts_invoice.png"},
+			verifyDeleted: func(t *testing.T, repo *mockReceiptRepository) {
+				require.NotNil(t, repo.lastUpdated)
+				assert.NotNil(t, repo.lastUpdated.DeletedAt)
+			},
+		},
+		{
+			name:           "Invalid UUID returns 400",
+			targetURL:      "/v1/receipts/not-a-uuid",
+			mockRepo:       &mockReceiptRepository{receipts: createReceiptTestFixtures()},
+			expectedStatus: http.StatusBadRequest,
+			expectInBody:   []string{"incorrect receipt"},
+		},
+		{
+			name:           "Already deleted receipt returns 404",
+			targetURL:      "/v1/receipts/" + deletedID,
+			mockRepo:       &mockReceiptRepository{receipts: createReceiptTestFixtures()},
+			expectedStatus: http.StatusNotFound,
+			expectInBody:   []string{"receipt not found"},
+		},
+		{
+			name:           "Database update failure returns 500",
+			targetURL:      "/v1/receipts/" + activeID,
+			mockRepo:       &mockReceiptRepository{receipts: createReceiptTestFixtures(), failOnUpdate: true},
+			expectedStatus: http.StatusInternalServerError,
+			expectInBody:   []string{"failed to delete receipt"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := echo.New()
+			g := e.Group("/v1")
+			h := &Receipt{
+				echo:       g,
+				repository: tt.mockRepo,
+				auditlog:   logger,
+			}
+			g.DELETE("/receipts/:id", h.destroy)
+
+			req := httptest.NewRequest(http.MethodDelete, tt.targetURL, nil)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.expectedStatus, rec.Code)
+			for _, exp := range tt.expectInBody {
+				assert.Contains(t, rec.Body.String(), exp)
+			}
+			if tt.verifyDeleted != nil {
+				tt.verifyDeleted(t, tt.mockRepo)
+			}
+		})
+	}
+}
+
+func TestSanitizeFileName(t *testing.T) {
+	tests := []struct {
+		name     string
+		raw      string
+		fallback string
+		expected string
+	}{
+		{
+			name:     "regular filename",
+			raw:      "sg1_expense_report.png",
+			fallback: "fallback.png",
+			expected: "sg1_expense_report.png",
+		},
+		{
+			name:     "strips unix path traversal",
+			raw:      "../../etc/passwd.pdf",
+			fallback: "fallback.pdf",
+			expected: "passwd.pdf",
+		},
+		{
+			name:     "strips windows path separators",
+			raw:      `C:\Users\Carter\Documents\receipt.jpg`,
+			fallback: "fallback.jpg",
+			expected: "receipt.jpg",
+		},
+		{
+			name:     "empty falls back",
+			raw:      "   ",
+			fallback: "fallback.png",
+			expected: "fallback.png",
+		},
+		{
+			name:     "truncates overly long filename preserving extension",
+			raw:      strings.Repeat("a", 300) + ".pdf",
+			fallback: "fallback.pdf",
+			expected: strings.Repeat("a", 251) + ".pdf",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, sanitizeFileName(tt.raw, tt.fallback))
+		})
+	}
+}

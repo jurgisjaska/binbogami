@@ -19,8 +19,10 @@ type (
 		Auth     *Auth
 		User     *User
 		Finance  *Finance
+		Receipt  *Receipt
 		Loki     *Connection
 		Redis    *Redis
+		Storage  *Storage
 		GenAI    *GenAI
 	}
 
@@ -41,6 +43,17 @@ type (
 	Redis struct {
 		Connection  *Connection
 		Concurrency int
+	}
+
+	// Storage represents the S3-compatible object storage (SeaweedFS) configuration.
+	Storage struct {
+		Scheme    string
+		Hostname  string
+		Port      int
+		AccessKey string
+		SecretKey string
+		Region    string
+		Bucket    string
 	}
 
 	// GenAI represents the Google GenAI configuration.
@@ -81,6 +94,10 @@ type (
 	Finance struct {
 		*URI
 	}
+
+	Receipt struct {
+		*URI
+	}
 )
 
 // CreateConfig loads the configuration from the environment and creates an instance of config.
@@ -101,6 +118,9 @@ func CreateConfig() (*Config, error) {
 		},
 		Finance: &Finance{
 			URI: uri("FINANCE_SERVICE"),
+		},
+		Receipt: &Receipt{
+			URI: uri("RECEIPT_SERVICE"),
 		},
 		Web: uri("WEB_APPLICATION"),
 		Database: &Database{
@@ -135,6 +155,15 @@ func CreateConfig() (*Config, error) {
 				Password: os.Getenv("REDIS_PASSWORD"),
 			},
 			Concurrency: 10,
+		},
+		Storage: &Storage{
+			Scheme:    envDefault("STORAGE_SCHEME", "http"),
+			Hostname:  os.Getenv("STORAGE_HOSTNAME"),
+			Port:      port(os.Getenv("STORAGE_PORT")),
+			AccessKey: os.Getenv("STORAGE_ACCESS_KEY"),
+			SecretKey: os.Getenv("STORAGE_SECRET_KEY"),
+			Region:    envDefault("STORAGE_REGION", "us-east-1"),
+			Bucket:    envDefault("STORAGE_BUCKET", "receipts"),
 		},
 		GenAI: &GenAI{
 			APIKey:        os.Getenv("GOOGLE_API_KEY"),
@@ -182,4 +211,13 @@ func uri(prefix string) *URI {
 		Hostname: os.Getenv(prefix + "_HOSTNAME"),
 		Port:     port(os.Getenv(prefix + "_PORT")),
 	}
+}
+
+// envDefault returns the value of an environment variable, or fallback if unset or empty.
+func envDefault(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+
+	return fallback
 }

@@ -11,6 +11,7 @@ Binbogami is designed with a service-oriented architecture (SOA). Each service h
 - **`binbogami`**: Primary API gateway / combined service (port `8101`).
 - **`auth`**: Authentication, user invitation, and password reset service (port `8101`).
 - **`finance`**: Finance management service for books, categories, locations, and transaction entries (port `8104`).
+- **`receipt`**: Receipt upload and management service storing images and PDFs in SeaweedFS and enqueueing OCR or AI worker tasks (port `8105`).
 - **`user`**: User profile management and configuration service (port `8103`).
 - **`worker`**: Redis-backed [Asynq](https://github.com/hibiken/asynq) background task worker for OCR receipt processing ([Tesseract](https://github.com/otiai10/gosseract)) and AI text extraction ([Google Gemini](https://github.com/google/generative-ai-go)).
 - **`content`**: Content service (stub).
@@ -35,7 +36,7 @@ Local infrastructure services run in Docker via [compose.yaml](file:///Users/jur
 
 ```
 ├── bin/          # Compiled service binaries
-├── cmd/          # Service entrypoints (auth, binbogami, content, finance, user, worker)
+├── cmd/          # Service entrypoints (auth, binbogami, content, finance, receipt, user, worker)
 ├── database/     # SQL schema (schema.sql) and test fixtures (fixtures.sql)
 ├── internal/     # Core application packages (api, database, handlers, queue, service)
 ├── templates/    # HTML email templates (invitation.html, reset_password.html)
