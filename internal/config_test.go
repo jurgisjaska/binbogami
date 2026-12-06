@@ -112,6 +112,9 @@ USER_SERVICE_PORT=8103
 FINANCE_SERVICE_SCHEME=http
 FINANCE_SERVICE_HOSTNAME=finance
 FINANCE_SERVICE_PORT=8104
+RECEIPT_SERVICE_SCHEME=http
+RECEIPT_SERVICE_HOSTNAME=receipt
+RECEIPT_SERVICE_PORT=8105
 WEB_APPLICATION_SCHEME=http
 WEB_APPLICATION_HOSTNAME=web
 WEB_APPLICATION_PORT=8191
@@ -133,6 +136,13 @@ REDIS_HOSTNAME=redis
 REDIS_PORT=6379
 REDIS_USERNAME=sgc
 REDIS_PASSWORD=dialthegate
+STORAGE_SCHEME=http
+STORAGE_HOSTNAME=seaweedfs
+STORAGE_PORT=8333
+STORAGE_ACCESS_KEY=sgc-access-key
+STORAGE_SECRET_KEY=sgc-secret-key
+STORAGE_REGION=us-east-1
+STORAGE_BUCKET=receipts
 GOOGLE_API_KEY=SG1-ANCIENT-GENAI-KEY
 GOOGLE_GENAI_USE_ENTERPRISE=true
 GOOGLE_CLOUD_PROJECT=stargate-command-project
@@ -155,6 +165,18 @@ GOOGLE_CLOUD_LOCATION=us-central1
 	require.NotNil(t, config)
 
 	assert.Equal(t, "sgc-classified-secret", config.Secret)
+	require.NotNil(t, config.Receipt)
+	assert.Equal(t, "http", config.Receipt.Scheme)
+	assert.Equal(t, "receipt", config.Receipt.Hostname)
+	assert.Equal(t, 8105, config.Receipt.Port)
+	require.NotNil(t, config.Storage)
+	assert.Equal(t, "http", config.Storage.Scheme)
+	assert.Equal(t, "seaweedfs", config.Storage.Hostname)
+	assert.Equal(t, 8333, config.Storage.Port)
+	assert.Equal(t, "sgc-access-key", config.Storage.AccessKey)
+	assert.Equal(t, "sgc-secret-key", config.Storage.SecretKey)
+	assert.Equal(t, "us-east-1", config.Storage.Region)
+	assert.Equal(t, "receipts", config.Storage.Bucket)
 	require.NotNil(t, config.GenAI)
 	assert.Equal(t, "SG1-ANCIENT-GENAI-KEY", config.GenAI.APIKey)
 	assert.True(t, config.GenAI.UseEnterprise)
