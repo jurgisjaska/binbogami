@@ -48,6 +48,22 @@ func TestCustomHTTPErrorHandler(t *testing.T) {
 		assert.Equal(t, "resource not found", response.Message)
 	})
 
+	t.Run("EchoStatusCoderError", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		rec := httptest.NewRecorder()
+		c := e.NewContext(req, rec)
+
+		CustomHTTPErrorHandler(c, echo.ErrNotFound)
+
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+		assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+
+		var response Response
+		_ = json.Unmarshal(rec.Body.Bytes(), &response)
+		assert.Equal(t, statusError, response.Status)
+		assert.Equal(t, "not found", response.Message)
+	})
+
 	t.Run("HeadRequest", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodHead, "/", nil)
 		rec := httptest.NewRecorder()

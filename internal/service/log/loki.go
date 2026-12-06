@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -15,8 +17,12 @@ import (
 )
 
 const (
-	GroupSystem string = "system"
-	GroupAudit  string = "audit"
+	GroupSystem  string = "system"
+	GroupAudit   string = "audit"
+	GroupRequest string = "request"
+
+	// maxErrorBody limits how much of a rejected Loki push response is reported.
+	maxErrorBody int64 = 512
 )
 
 type (
@@ -28,6 +34,9 @@ type (
 		attrs    []slog.Attr
 		group    string
 		client   *http.Client
+		// fallback receives log lines that could not be delivered to Loki,
+		// so failed pushes are never silently dropped.
+		fallback io.Writer
 	}
 
 	lokiStream struct {
@@ -89,7 +98,18 @@ func (h *Loki) Handle(ctx context.Context, r slog.Record) error {
 		return err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.endpoint, bytes.NewReader(body))
+	if err := h.push(ctx, body); err != nil {
+		h.writeFallback(r.Level, labels, line, err)
+		return err
+	}
+
+	return nil
+}
+
+// push sends the payload to Loki and returns an error for transport failures or non-2xx responses.
+// The request is detached from caller cancellation so logs are not lost when a client disconnects.
+func (h *Loki) push(ctx context.Context, body []byte) error {
+	req, err := http.NewRequestWithContext(context.WithoutCancel(ctx), http.MethodPost, h.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -104,7 +124,30 @@ func (h *Loki) Handle(ctx context.Context, r slog.Record) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
+		return fmt.Errorf("loki push rejected with status %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+
 	return nil
+}
+
+// writeFallback writes an undelivered log line together with the push error to the fallback writer.
+func (h *Loki) writeFallback(level slog.Level, labels map[string]string, line string, pushErr error) {
+	if h.fallback == nil {
+		return
+	}
+
+	_, _ = fmt.Fprintf(
+		h.fallback,
+		"%s loki push failed: %v | level=%s service=%s group=%s %s\n",
+		time.Now().Format(time.RFC3339),
+		pushErr,
+		level.String(),
+		labels["service"],
+		labels["group"],
+		line,
+	)
 }
 
 func (h *Loki) WithAttrs(attrs []slog.Attr) slog.Handler {
@@ -148,5 +191,6 @@ func CreateLoki(c *internal.Connection) *Loki {
 		username: c.Username,
 		password: c.Password,
 		client:   &http.Client{Timeout: 5 * time.Second},
+		fallback: os.Stderr,
 	}
 }

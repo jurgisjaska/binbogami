@@ -59,8 +59,12 @@ func main() {
 	queueClient := queue.CreateClient(config.Redis, auditlog)
 	defer func() { _ = queueClient.Close() }()
 
+	requestlog := slog.New(audithandler.CreateLoki(config.Loki))
+	requestlog = requestlog.With("service", "receipt").WithGroup(audithandler.GroupRequest)
+
 	e := echo.New()
-	e.Use(middleware.RequestLogger())
+	e.Logger = requestlog
+	e.Use(api.RequestLogger(requestlog))
 	e.Use(middleware.RateLimiter(middleware.NewRateLimiterMemoryStore(20)))
 	e.HTTPErrorHandler = api.CustomHTTPErrorHandler
 	e.Validator = &api.Validator{Validator: validator.New()}
