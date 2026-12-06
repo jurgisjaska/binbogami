@@ -18,7 +18,6 @@ type (
 		FindByName(name string) (*Location, error)
 		FindMany(request *api.Request) (*Locations, int, error)
 		ByBook(book *book.Book, id *uuid.UUID) (*Location, error)
-		ManyByBook(book *book.Book) (*Locations, error)
 		Create(l *models.Location) (*Location, error)
 		Update(l *Location) error
 	}
@@ -128,28 +127,6 @@ func (r *Repository) ByBook(book *book.Book, id *uuid.UUID) (*Location, error) {
 	}
 
 	return location, nil
-}
-
-// ManyByBook retrieves locations associated with a book.
-func (r *Repository) ManyByBook(book *book.Book) (*Locations, error) {
-	locations := &Locations{}
-	query := `
-		SELECT locations.* 
-		FROM locations 
-		JOIN books_locations AS bl ON bl.location_id = locations.id
-		JOIN books AS b ON b.id = bl.book_id
-		WHERE 
-		    b.id = ?
-		    AND locations.deleted_at IS NULL
-			AND bl.deleted_at IS NULL AND b.deleted_at IS NULL
-	`
-
-	err := r.database.Select(locations, query, book.Id)
-	if err != nil {
-		return nil, err
-	}
-
-	return locations, nil
 }
 
 func (r *Repository) Create(c *models.Location) (*Location, error) {

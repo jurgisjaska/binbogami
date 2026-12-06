@@ -18,7 +18,6 @@ type (
 		FindByName(name string) (*Category, error)
 		FindMany(request *api.Request) (*Categories, int, error)
 		ByBook(book *book.Book, id *uuid.UUID) (*Category, error)
-		ManyByBook(book *book.Book) (*Categories, error)
 		Create(c *models.Category) (*Category, error)
 		Update(c *Category) error
 	}
@@ -129,28 +128,6 @@ func (r *Repository) ByBook(book *book.Book, id *uuid.UUID) (*Category, error) {
 	}
 
 	return category, nil
-}
-
-// ManyByBook retrieves categories associated with a book.
-func (r *Repository) ManyByBook(book *book.Book) (*Categories, error) {
-	categories := &Categories{}
-	query := `
-		SELECT categories.* 
-		FROM categories 
-		JOIN books_categories AS bc ON bc.category_id = categories.id
-		JOIN books AS b ON b.id = bc.book_id
-		WHERE 
-		    b.id = ?
-		    AND categories.deleted_at IS NULL
-			AND bc.deleted_at IS NULL AND b.deleted_at IS NULL
-	`
-
-	err := r.database.Select(categories, query, book.Id)
-	if err != nil {
-		return nil, err
-	}
-
-	return categories, nil
 }
 
 func (r *Repository) Create(c *models.Category) (*Category, error) {
