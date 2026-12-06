@@ -10,6 +10,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/jurgisjaska/binbogami/internal/api/models"
+	"github.com/jurgisjaska/binbogami/internal/database"
 	"github.com/jurgisjaska/binbogami/internal/database/book"
 	"github.com/jurgisjaska/binbogami/internal/database/user"
 )
@@ -19,6 +20,7 @@ type (
 		Find(id uuid.UUID) (*Category, error)
 		FindByName(name string) (*Category, error)
 		FindMany(request *api.Request) (*Categories, int, error)
+		Statistics(now time.Time) (*database.Statistics, error)
 		ByBook(book *book.Book, id *uuid.UUID) (*Category, error)
 		Create(c *models.Category) (*Category, error)
 		Update(c *Category) error
@@ -157,6 +159,29 @@ func (r *Repository) FindMany(request *api.Request) (*Categories, int, error) {
 	}
 
 	return categories, count, nil
+}
+
+// Statistics returns total active categories and current vs previous month creation counts.
+func (r *Repository) Statistics(now time.Time) (*database.Statistics, error) {
+	previousStart, currentStart, nextStart := database.MonthWindow(now)
+
+	query := `
+		SELECT
+			COUNT(*) AS total,
+			COALESCE(SUM(CASE WHEN created_at >= ? AND created_at < ? THEN 1 ELSE 0 END), 0) AS current_month,
+			COALESCE(SUM(CASE WHEN created_at >= ? AND created_at < ? THEN 1 ELSE 0 END), 0) AS previous_month
+		FROM categories
+		WHERE deleted_at IS NULL
+	`
+
+	stats := &database.Statistics{}
+	err := r.database.Get(stats, query, currentStart, nextStart, previousStart, currentStart)
+	if err != nil {
+		return nil, err
+	}
+
+	stats.ComputeChange()
+	return stats, nil
 }
 
 // ByBook retrieves a category by a book and category ID.

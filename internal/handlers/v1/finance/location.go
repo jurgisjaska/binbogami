@@ -29,6 +29,7 @@ func (h *Location) initialize() *Location {
 	h.entryRepository = entry.CreateEntry(h.database)
 
 	h.echo.GET("/locations", h.index)
+	h.echo.GET("/locations/statistics", h.statistics)
 	h.echo.GET("/locations/:id", h.show)
 
 	h.echo.POST("/locations", h.create)
@@ -55,6 +56,17 @@ func (h *Location) index(c *echo.Context) error {
 	}
 
 	return c.JSON(http.StatusOK, api.Success(locations, request, t))
+}
+
+// statistics retrieves active location count statistics comparing the current and previous month.
+func (h *Location) statistics(c *echo.Context) error {
+	stats, err := h.repository.Statistics(time.Now())
+	if err != nil {
+		h.auditlog.Error("location statistics error: failed to load location statistics", "error", err.Error())
+		return c.JSON(http.StatusInternalServerError, api.Error("failed to load location statistics"))
+	}
+
+	return c.JSON(http.StatusOK, api.Success(stats, api.CreateRequest(c)))
 }
 
 // show retrieves a location by ID, fetches the location from the database, and returns a JSON response.

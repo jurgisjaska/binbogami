@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/jurgisjaska/binbogami/internal/api/models"
+	"github.com/jurgisjaska/binbogami/internal/database"
 	"github.com/jurgisjaska/binbogami/internal/database/book"
 	"github.com/jurgisjaska/binbogami/internal/database/category"
 	"github.com/jurgisjaska/binbogami/internal/database/user"
@@ -23,13 +24,15 @@ import (
 )
 
 type mockCategoryRepository struct {
-	categories     map[uuid.UUID]*category.Category
-	failOnFind     bool
-	failOnFindMany bool
-	failOnCreate   bool
-	failOnUpdate   bool
-	lastCreated    *category.Category
-	lastUpdated    *category.Category
+	categories       map[uuid.UUID]*category.Category
+	statistics       *database.Statistics
+	failOnFind       bool
+	failOnFindMany   bool
+	failOnStatistics bool
+	failOnCreate     bool
+	failOnUpdate     bool
+	lastCreated      *category.Category
+	lastUpdated      *category.Category
 }
 
 func (m *mockCategoryRepository) Find(id uuid.UUID) (*category.Category, error) {
@@ -64,6 +67,17 @@ func (m *mockCategoryRepository) FindMany(request *api.Request) (*category.Categ
 		res = append(res, *c)
 	}
 	return &res, len(res), nil
+}
+
+func (m *mockCategoryRepository) Statistics(now time.Time) (*database.Statistics, error) {
+	if m.failOnStatistics {
+		return nil, errors.New("database error loading category statistics")
+	}
+	if m.statistics != nil {
+		return m.statistics, nil
+	}
+	zero := 0.0
+	return &database.Statistics{ChangePercentage: &zero}, nil
 }
 
 func (m *mockCategoryRepository) ByBook(b *book.Book, id *uuid.UUID) (*category.Category, error) {
@@ -719,6 +733,93 @@ func TestCategoryDestroy(t *testing.T) {
 			}
 			if tt.verifyDeleted != nil {
 				tt.verifyDeleted(t, tt.mockRepo)
+			}
+		})
+	}
+}
+
+func TestCategoryStatistics(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	pct := 50.0
+
+	tests := []struct {
+		name            string
+		mockRepo        *mockCategoryRepository
+		expectedStatus  int
+		expectInBody    []string
+		notExpectInBody []string
+	}{
+		{
+			name: "Returns category count summary with month comparison",
+			mockRepo: &mockCategoryRepository{
+				statistics: &database.Statistics{
+					Total:            12,
+					CurrentMonth:     3,
+					PreviousMonth:    2,
+					Change:           1,
+					ChangePercentage: &pct,
+				},
+			},
+			expectedStatus: http.StatusOK,
+			expectInBody: []string{
+				`"status":"success"`,
+				`"data":{"total":12,"current_month":3,"previous_month":2,"change":1,"change_percentage":50}`,
+			},
+			notExpectInBody: []string{
+				`"category_id"`,
+				`"category":`,
+			},
+		},
+		{
+			name: "Returns zero baseline with nil change percentage",
+			mockRepo: &mockCategoryRepository{
+				statistics: &database.Statistics{
+					Total:            4,
+					CurrentMonth:     2,
+					PreviousMonth:    0,
+					Change:           2,
+					ChangePercentage: nil,
+				},
+			},
+			expectedStatus: http.StatusOK,
+			expectInBody: []string{
+				`"status":"success"`,
+				`"data":{"total":4,"current_month":2,"previous_month":0,"change":2,"change_percentage":null}`,
+			},
+		},
+		{
+			name:           "Returns 500 on repository failure",
+			mockRepo:       &mockCategoryRepository{failOnStatistics: true},
+			expectedStatus: http.StatusInternalServerError,
+			expectInBody: []string{
+				`"status":"error"`,
+				`"failed to load category statistics"`,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := echo.New()
+			g := e.Group("/v1")
+			h := &Category{
+				echo:       g,
+				repository: tt.mockRepo,
+				auditlog:   logger,
+			}
+			g.GET("/categories/statistics", h.statistics)
+			g.GET("/categories/:id", h.show)
+
+			req := httptest.NewRequest(http.MethodGet, "/v1/categories/statistics", nil)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.expectedStatus, rec.Code)
+			for _, exp := range tt.expectInBody {
+				assert.Contains(t, rec.Body.String(), exp)
+			}
+			for _, notExp := range tt.notExpectInBody {
+				assert.NotContains(t, rec.Body.String(), notExp)
 			}
 		})
 	}
