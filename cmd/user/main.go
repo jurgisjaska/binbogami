@@ -8,7 +8,9 @@ import (
 	"github.com/go-playground/validator/v10"
 	"github.com/jurgisjaska/binbogami/internal"
 	"github.com/jurgisjaska/binbogami/internal/api"
+	mw "github.com/jurgisjaska/binbogami/internal/api/middleware"
 	"github.com/jurgisjaska/binbogami/internal/api/token"
+	userdb "github.com/jurgisjaska/binbogami/internal/database/user"
 	"github.com/jurgisjaska/binbogami/internal/handlers/v1/user"
 	audithandler "github.com/jurgisjaska/binbogami/internal/service/log"
 	echojwt "github.com/labstack/echo-jwt/v5"
@@ -17,7 +19,7 @@ import (
 )
 
 // User service provides user management functionality,
-// including listing and retrieving user accounts.
+// including listing user accounts, showing user profiles, and managing user configuration.
 
 func main() {
 	log.Println("starting user service")
@@ -58,7 +60,11 @@ func main() {
 	g := e.Group("/v1")
 	g.Use(echojwt.WithConfig(token.CreateJWTConfig(config.Secret)))
 
+	r := userdb.CreateUser(database)
+	g.Use(mw.UserActive(r))
+
 	user.CreateUser(g, database, auditlog)
+	user.CreateConfiguration(g, database)
 
 	if err := e.Start(fmt.Sprintf(":%d", config.User.Port)); err != nil {
 		e.Logger.Error("failed to start server", "error", err)

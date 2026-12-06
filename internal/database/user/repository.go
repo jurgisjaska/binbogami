@@ -3,8 +3,10 @@ package user
 import (
 	"fmt"
 
+	"github.com/Masterminds/squirrel"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"github.com/jurgisjaska/binbogami/internal/api"
 )
 
 type (
@@ -15,7 +17,7 @@ type (
 		FindActiveByEmail(e string) (*User, error)
 		FindNotDeletedByEmail(e string) (*User, error)
 		FindByEmail(e string) (*User, error)
-		FindMany(filter string) (*Users, error)
+		FindMany(request *api.Request) (*Users, int, error)
 		Create(u *User) error
 		UpdatePassword(u *User) error
 	}
@@ -24,6 +26,15 @@ type (
 		database *sqlx.DB
 	}
 )
+
+var sortable = map[string]bool{
+	"email":      true,
+	"name":       true,
+	"surname":    true,
+	"position":   true,
+	"role":       true,
+	"created_at": true,
+}
 
 // Find retrieves a User from the database by its UUID.
 func (r *Repository) Find(id uuid.UUID) (*User, error) {
@@ -78,32 +89,45 @@ func (r *Repository) findByEmail(e string, q string) (*User, error) {
 	return user, nil
 }
 
-func (r *Repository) FindMany(filter string) (*Users, error) {
+// FindMany retrieves paginated non-deleted users along with the total matching count.
+func (r *Repository) FindMany(request *api.Request) (*Users, int, error) {
 	users := &Users{}
+	base := squirrel.Select("*").From("users").Where("deleted_at IS NULL")
 
-	if len(filter) == 0 {
-		query := "SELECT * FROM users WHERE deleted_at IS NULL"
-		err := r.database.Select(users, query)
-		if err != nil {
-			return nil, err
-		}
-
-		return users, nil
+	if request.Search != "" {
+		pattern := fmt.Sprintf("%%%s%%", request.Search)
+		base = base.Where(squirrel.Or{
+			squirrel.Like{"email": pattern},
+			squirrel.Expr("CONCAT(name, ' ', surname) LIKE ?", pattern),
+			squirrel.Like{"position": pattern},
+		})
 	}
 
-	// @todo this is a horrible way to search for things
-	query := `
-		SELECT * FROM users 
-		WHERE (email LIKE ? OR CONCAT(users.name, ' ', users.surname) LIKE ?) AND deleted_at IS NULL
-	 `
-	filter = fmt.Sprintf("%%%s%%", filter)
+	q := base
+	if request.Sort != "" && sortable[request.Sort] {
+		q = q.OrderBy(fmt.Sprintf("%s %s", request.Sort, request.Order))
+	}
 
-	err := r.database.Select(users, query, filter, filter)
+	query, args, err := q.Limit(uint64(request.Limit)).Offset(uint64(request.Offset())).ToSql()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
-	return users, nil
+	if err = r.database.Select(users, query, args...); err != nil {
+		return nil, 0, err
+	}
+
+	countQuery, countArgs, err := base.RemoveColumns().Columns("COUNT(id)").ToSql()
+	if err != nil {
+		return nil, 0, err
+	}
+
+	var count int
+	if err = r.database.Get(&count, countQuery, countArgs...); err != nil {
+		return nil, 0, err
+	}
+
+	return users, count, nil
 }
 
 // Create inserts a new user into the database.

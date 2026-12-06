@@ -8,6 +8,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/jurgisjaska/binbogami/internal/api/token"
 	u "github.com/jurgisjaska/binbogami/internal/database/user"
 	"github.com/labstack/echo/v5"
@@ -25,9 +26,11 @@ func (s *stubUserRepository) Find(id uuid.UUID) (*u.User, error)              { 
 func (s *stubUserRepository) FindActiveByEmail(e string) (*u.User, error)     { return nil, nil }
 func (s *stubUserRepository) FindNotDeletedByEmail(e string) (*u.User, error) { return nil, nil }
 func (s *stubUserRepository) FindByEmail(e string) (*u.User, error)           { return nil, nil }
-func (s *stubUserRepository) FindMany(filter string) (*u.Users, error)        { return nil, nil }
-func (s *stubUserRepository) Create(user *u.User) error                       { return nil }
-func (s *stubUserRepository) UpdatePassword(user *u.User) error               { return nil }
+func (s *stubUserRepository) FindMany(request *api.Request) (*u.Users, int, error) {
+	return nil, 0, nil
+}
+func (s *stubUserRepository) Create(user *u.User) error         { return nil }
+func (s *stubUserRepository) UpdatePassword(user *u.User) error { return nil }
 func (s *stubUserRepository) FindActive(id uuid.UUID) (*u.User, error) {
 	s.findCalled = true
 	if s.err != nil {
