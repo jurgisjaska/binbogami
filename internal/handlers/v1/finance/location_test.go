@@ -78,12 +78,23 @@ func (m *mockLocationRepository) Create(l *models.Location) (*location.Location,
 	if m.failOnCreate {
 		return nil, errors.New("database error creating location")
 	}
+	var createdBy *user.User
+	if l.CreatedBy != nil {
+		createdBy = &user.User{
+			Id:      *l.CreatedBy,
+			Email:   "jack.oneil@sgc.example.com",
+			Name:    "Jack",
+			Surname: "O'Neill",
+			Role:    user.RoleOwner,
+		}
+	}
 	entity := &location.Location{
 		Id:          uuid.New(),
 		Name:        l.Name,
 		Description: l.Description,
 		Address:     l.Address,
-		CreatedBy:   l.CreatedBy,
+		CreatedByID: l.CreatedBy,
+		CreatedBy:   createdBy,
 		CreatedAt:   time.Now(),
 	}
 	if m.locations == nil {
@@ -120,6 +131,27 @@ func createLocationTestFixtures() map[uuid.UUID]*location.Location {
 	carterID := uuid.MustParse("1adcdaf6-b21c-11ee-9a7a-5ab75f0c1cab")
 
 	now := time.Now()
+	jackPos := "Colonel"
+	carterPos := "Major"
+	jack := &user.User{
+		Id:        jackID,
+		Email:     "jack.oneil@sgc.example.com",
+		Name:      "Jack",
+		Surname:   "O'Neill",
+		Position:  &jackPos,
+		Role:      user.RoleOwner,
+		CreatedAt: now,
+	}
+	carter := &user.User{
+		Id:        carterID,
+		Email:     "samantha.carter@sgc.example.com",
+		Name:      "Samantha",
+		Surname:   "Carter",
+		Position:  &carterPos,
+		Role:      user.RoleAdmin,
+		CreatedAt: now,
+	}
+
 	desc1 := "SGC Headquarters Base"
 	desc2 := "Stargate Operation Room"
 	desc3 := "Compromised by Anubis forces and abandoned"
@@ -138,7 +170,8 @@ func createLocationTestFixtures() map[uuid.UUID]*location.Location {
 			Name:        "Cheyenne Mountain Complex",
 			Description: &desc1,
 			Address:     &addr1,
-			CreatedBy:   &jackID,
+			CreatedByID: &jackID,
+			CreatedBy:   jack,
 			CreatedAt:   now,
 		},
 		loc2ID: {
@@ -146,7 +179,8 @@ func createLocationTestFixtures() map[uuid.UUID]*location.Location {
 			Name:        "Gate Room (Sub-Level 28)",
 			Description: &desc2,
 			Address:     &addr2,
-			CreatedBy:   &carterID,
+			CreatedByID: &carterID,
+			CreatedBy:   carter,
 			CreatedAt:   now,
 		},
 		locDeletedID: {
@@ -154,7 +188,8 @@ func createLocationTestFixtures() map[uuid.UUID]*location.Location {
 			Name:        "Decommissioned Alpha Site 1",
 			Description: &desc3,
 			Address:     &addr3,
-			CreatedBy:   &jackID,
+			CreatedByID: &jackID,
+			CreatedBy:   jack,
 			CreatedAt:   now,
 			DeletedAt:   &now,
 		},
@@ -176,7 +211,7 @@ func TestLocationIndex(t *testing.T) {
 			targetURL:      "/v1/locations",
 			mockRepo:       &mockLocationRepository{locations: createLocationTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"Cheyenne Mountain Complex", "Gate Room (Sub-Level 28)"},
+			expectInBody:   []string{"Cheyenne Mountain Complex", "Gate Room (Sub-Level 28)", `"created_by":{"id":`, "jack.oneil@sgc.example.com", "samantha.carter@sgc.example.com"},
 		},
 		{
 			name:           "Database error on FindMany",
@@ -225,7 +260,7 @@ func TestLocationShow(t *testing.T) {
 			targetURL:      "/v1/locations/e0000000-0000-4000-8000-000000000001",
 			mockRepo:       &mockLocationRepository{locations: createLocationTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"e0000000-0000-4000-8000-000000000001", "Cheyenne Mountain Complex"},
+			expectInBody:   []string{"e0000000-0000-4000-8000-000000000001", "Cheyenne Mountain Complex", `"created_by":{"id":`, "jack.oneil@sgc.example.com"},
 		},
 		{
 			name:           "Show non-existent location UUID",
@@ -384,11 +419,13 @@ func TestLocationCreate(t *testing.T) {
 			authUserID:     &jackID,
 			mockRepo:       &mockLocationRepository{locations: createLocationTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"Icarus Base", "Off-world research outpost", "P4X-351, Milky Way Galaxy", jackID.String()},
+			expectInBody:   []string{"Icarus Base", "Off-world research outpost", "P4X-351, Milky Way Galaxy", `"created_by":{"id":"` + jackID.String() + `"`, "jack.oneil@sgc.example.com"},
 			verifyCreated: func(t *testing.T, repo *mockLocationRepository) {
 				require.NotNil(t, repo.lastCreated)
+				require.NotNil(t, repo.lastCreated.CreatedByID)
+				assert.Equal(t, jackID, *repo.lastCreated.CreatedByID)
 				require.NotNil(t, repo.lastCreated.CreatedBy)
-				assert.Equal(t, jackID, *repo.lastCreated.CreatedBy)
+				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.Id)
 			},
 		},
 		{
@@ -397,13 +434,15 @@ func TestLocationCreate(t *testing.T) {
 			authUserID:     &jackID,
 			mockRepo:       &mockLocationRepository{locations: createLocationTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"Area 51", jackID.String()},
+			expectInBody:   []string{"Area 51", `"created_by":{"id":"` + jackID.String() + `"`},
 			verifyCreated: func(t *testing.T, repo *mockLocationRepository) {
 				require.NotNil(t, repo.lastCreated)
 				assert.Nil(t, repo.lastCreated.Description)
 				assert.Nil(t, repo.lastCreated.Address)
+				require.NotNil(t, repo.lastCreated.CreatedByID)
+				assert.Equal(t, jackID, *repo.lastCreated.CreatedByID)
 				require.NotNil(t, repo.lastCreated.CreatedBy)
-				assert.Equal(t, jackID, *repo.lastCreated.CreatedBy)
+				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.Id)
 			},
 		},
 		{
@@ -412,12 +451,14 @@ func TestLocationCreate(t *testing.T) {
 			authUserID:     &jackID,
 			mockRepo:       &mockLocationRepository{locations: createLocationTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"Atlantis Outpost", jackID.String()},
+			expectInBody:   []string{"Atlantis Outpost", `"created_by":{"id":"` + jackID.String() + `"`},
 			verifyCreated: func(t *testing.T, repo *mockLocationRepository) {
 				require.NotNil(t, repo.lastCreated)
+				require.NotNil(t, repo.lastCreated.CreatedByID)
+				assert.Equal(t, jackID, *repo.lastCreated.CreatedByID)
+				assert.NotEqual(t, spoofedID, *repo.lastCreated.CreatedByID)
 				require.NotNil(t, repo.lastCreated.CreatedBy)
-				assert.Equal(t, jackID, *repo.lastCreated.CreatedBy)
-				assert.NotEqual(t, spoofedID, *repo.lastCreated.CreatedBy)
+				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.Id)
 			},
 		},
 		{
@@ -538,7 +579,7 @@ func TestLocationUpdate(t *testing.T) {
 			payload:        `{"name":"Stargate Command HQ","description":"Primary Earth defense base","address":"1 Norad Rd, Suite 28, Colorado Springs, CO"}`,
 			mockRepo:       &mockLocationRepository{locations: createLocationTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{loc1ID, "Stargate Command HQ", "Primary Earth defense base", "Suite 28"},
+			expectInBody:   []string{loc1ID, "Stargate Command HQ", "Primary Earth defense base", "Suite 28", `"created_by":{"id":`, "jack.oneil@sgc.example.com"},
 			verifyUpdated: func(t *testing.T, repo *mockLocationRepository) {
 				require.NotNil(t, repo.lastUpdated)
 				assert.Equal(t, "Stargate Command HQ", repo.lastUpdated.Name)
@@ -673,7 +714,7 @@ func TestLocationDestroy(t *testing.T) {
 			targetURL:      "/v1/locations/" + loc1ID,
 			mockRepo:       &mockLocationRepository{locations: createLocationTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{loc1ID, "Cheyenne Mountain Complex"},
+			expectInBody:   []string{loc1ID, "Cheyenne Mountain Complex", `"created_by":{"id":`, "jack.oneil@sgc.example.com"},
 			verifyDeleted: func(t *testing.T, repo *mockLocationRepository) {
 				require.NotNil(t, repo.lastUpdated)
 				assert.NotNil(t, repo.lastUpdated.DeletedAt)

@@ -2,6 +2,7 @@ package location
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Masterminds/squirrel"
@@ -10,6 +11,7 @@ import (
 	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/jurgisjaska/binbogami/internal/api/models"
 	"github.com/jurgisjaska/binbogami/internal/database/book"
+	"github.com/jurgisjaska/binbogami/internal/database/user"
 )
 
 type (
@@ -23,12 +25,13 @@ type (
 	}
 
 	Location struct {
-		Id          uuid.UUID `json:"id"`
-		Name        string    `json:"name"`
-		Description *string   `json:"description"`
-		Address     *string   `json:"address"`
+		Id          uuid.UUID `db:"id" json:"id"`
+		Name        string    `db:"name" json:"name"`
+		Description *string   `db:"description" json:"description"`
+		Address     *string   `db:"address" json:"address"`
 
-		CreatedBy *uuid.UUID `db:"created_by" json:"created_by"`
+		CreatedByID *uuid.UUID `db:"created_by" json:"-"`
+		CreatedBy   *user.User `db:"created_by_user" json:"created_by"`
 
 		CreatedAt time.Time  `db:"created_at" json:"created_at"`
 		UpdatedAt *time.Time `db:"updated_at" json:"updated_at"`
@@ -49,10 +52,25 @@ var sortable = map[string]bool{
 	"created_at":  true,
 }
 
+func selectColumns() []string {
+	return append([]string{"l.*"}, user.SelectColumns("u", "created_by_user")...)
+}
+
+func selectClause() string {
+	return strings.Join(selectColumns(), ", ")
+}
+
 // Find retrieves a Location from the repository by its ID.
 func (r *Repository) Find(id uuid.UUID) (*Location, error) {
 	l := &Location{}
-	err := r.database.Get(l, "SELECT * FROM locations WHERE id = ? AND deleted_at IS NULL", id)
+	query := fmt.Sprintf(`
+		SELECT %s
+		FROM locations AS l
+		JOIN users AS u ON u.id = l.created_by
+		WHERE l.id = ? AND l.deleted_at IS NULL
+	`, selectClause())
+
+	err := r.database.Get(l, query, id)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +82,14 @@ func (r *Repository) Find(id uuid.UUID) (*Location, error) {
 // matching the unique index on locations.name.
 func (r *Repository) FindByName(name string) (*Location, error) {
 	l := &Location{}
-	err := r.database.Get(l, "SELECT * FROM locations WHERE name = ?", name)
+	query := fmt.Sprintf(`
+		SELECT %s
+		FROM locations AS l
+		JOIN users AS u ON u.id = l.created_by
+		WHERE l.name = ?
+	`, selectClause())
+
+	err := r.database.Get(l, query, name)
 	if err != nil {
 		return nil, err
 	}
@@ -74,14 +99,18 @@ func (r *Repository) FindByName(name string) (*Location, error) {
 
 func (r *Repository) FindMany(request *api.Request) (*Locations, int, error) {
 	locations := &Locations{}
-	q := squirrel.Select("*").From("locations").Where("deleted_at IS NULL")
+	base := squirrel.Select(selectColumns()...).
+		From("locations AS l").
+		Join("users AS u ON u.id = l.created_by").
+		Where("l.deleted_at IS NULL")
 
 	if request.Search != "" {
-		q = q.Where(squirrel.Like{"name": fmt.Sprintf("%%%s%%", request.Search)})
+		base = base.Where(squirrel.Like{"l.name": fmt.Sprintf("%%%s%%", request.Search)})
 	}
 
+	q := base
 	if request.Sort != "" && sortable[request.Sort] {
-		q = q.OrderBy(fmt.Sprintf("%s %s", request.Sort, request.Order))
+		q = q.OrderBy(fmt.Sprintf("l.%s %s", request.Sort, request.Order))
 	}
 
 	query, args, err := q.Limit(uint64(request.Limit)).Offset(uint64(request.Offset())).ToSql()
@@ -94,7 +123,7 @@ func (r *Repository) FindMany(request *api.Request) (*Locations, int, error) {
 		return nil, 0, err
 	}
 
-	query, args, err = q.RemoveColumns().Columns("COUNT(id)").ToSql()
+	query, args, err = base.RemoveColumns().Columns("COUNT(l.id)").ToSql()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -110,16 +139,17 @@ func (r *Repository) FindMany(request *api.Request) (*Locations, int, error) {
 
 // ByBook retrieves a Location from the repository by the given CreateBook and Location IDs.
 func (r *Repository) ByBook(book *book.Book, id *uuid.UUID) (*Location, error) {
-	query := `
-		SELECT locations.* 
-		FROM locations 
-		JOIN books_locations AS bl ON bl.location_id = locations.id
+	query := fmt.Sprintf(`
+		SELECT %s
+		FROM locations AS l
+		JOIN users AS u ON u.id = l.created_by
+		JOIN books_locations AS bl ON bl.location_id = l.id
 		JOIN books AS b ON b.id = bl.book_id
-		WHERE 
-		    b.id = ? AND locations.id = ?
-		    AND locations.deleted_at IS NULL
+		WHERE
+			b.id = ? AND l.id = ?
+			AND l.deleted_at IS NULL
 			AND bl.deleted_at IS NULL AND b.deleted_at IS NULL
-	`
+	`, selectClause())
 
 	location := &Location{}
 	if err := r.database.Get(location, query, book.Id, id); err != nil {
@@ -140,7 +170,7 @@ func (r *Repository) Create(c *models.Location) (*Location, error) {
 		Name:        c.Name,
 		Description: c.Description,
 		Address:     c.Address,
-		CreatedBy:   c.CreatedBy,
+		CreatedByID: c.CreatedBy,
 		CreatedAt:   time.Now(),
 	}
 
@@ -153,7 +183,7 @@ func (r *Repository) Create(c *models.Location) (*Location, error) {
 		return nil, err
 	}
 
-	return location, nil
+	return r.Find(id)
 }
 
 // Update persists changes to an existing location in the database.

@@ -2,6 +2,7 @@ package category
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Masterminds/squirrel"
@@ -10,6 +11,7 @@ import (
 	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/jurgisjaska/binbogami/internal/api/models"
 	"github.com/jurgisjaska/binbogami/internal/database/book"
+	"github.com/jurgisjaska/binbogami/internal/database/user"
 )
 
 type (
@@ -23,13 +25,14 @@ type (
 	}
 
 	Category struct {
-		Id          uuid.UUID `json:"id"`
-		Name        string    `json:"name"`
-		Description *string   `json:"description"`
-		Color       *string   `json:"color"`
-		Icon        *string   `json:"icon"`
+		Id          uuid.UUID `db:"id" json:"id"`
+		Name        string    `db:"name" json:"name"`
+		Description *string   `db:"description" json:"description"`
+		Color       *string   `db:"color" json:"color"`
+		Icon        *string   `db:"icon" json:"icon"`
 
-		CreatedBy *uuid.UUID `db:"created_by" json:"created_by"`
+		CreatedByID *uuid.UUID `db:"created_by" json:"-"`
+		CreatedBy   *user.User `db:"created_by_user" json:"created_by"`
 
 		CreatedAt time.Time  `db:"created_at" json:"created_at"`
 		UpdatedAt *time.Time `db:"updated_at" json:"updated_at"`
@@ -50,10 +53,25 @@ var sortable = map[string]bool{
 	"created_at":  true,
 }
 
+func selectColumns() []string {
+	return append([]string{"c.*"}, user.SelectColumns("u", "created_by_user")...)
+}
+
+func selectClause() string {
+	return strings.Join(selectColumns(), ", ")
+}
+
 // Find retrieves a category by its ID.
 func (r *Repository) Find(id uuid.UUID) (*Category, error) {
 	c := &Category{}
-	err := r.database.Get(c, "SELECT * FROM categories WHERE id = ? AND deleted_at IS NULL", id)
+	query := fmt.Sprintf(`
+		SELECT %s
+		FROM categories AS c
+		JOIN users AS u ON u.id = c.created_by
+		WHERE c.id = ? AND c.deleted_at IS NULL
+	`, selectClause())
+
+	err := r.database.Get(c, query, id)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +83,14 @@ func (r *Repository) Find(id uuid.UUID) (*Category, error) {
 // matching the unique index on categories.name.
 func (r *Repository) FindByName(name string) (*Category, error) {
 	c := &Category{}
-	err := r.database.Get(c, "SELECT * FROM categories WHERE name = ?", name)
+	query := fmt.Sprintf(`
+		SELECT %s
+		FROM categories AS c
+		JOIN users AS u ON u.id = c.created_by
+		WHERE c.name = ?
+	`, selectClause())
+
+	err := r.database.Get(c, query, name)
 	if err != nil {
 		return nil, err
 	}
@@ -75,14 +100,18 @@ func (r *Repository) FindByName(name string) (*Category, error) {
 
 func (r *Repository) FindMany(request *api.Request) (*Categories, int, error) {
 	categories := &Categories{}
-	q := squirrel.Select("*").From("categories").Where("deleted_at IS NULL")
+	base := squirrel.Select(selectColumns()...).
+		From("categories AS c").
+		Join("users AS u ON u.id = c.created_by").
+		Where("c.deleted_at IS NULL")
 
 	if request.Search != "" {
-		q = q.Where(squirrel.Like{"name": fmt.Sprintf("%%%s%%", request.Search)})
+		base = base.Where(squirrel.Like{"c.name": fmt.Sprintf("%%%s%%", request.Search)})
 	}
 
+	q := base
 	if request.Sort != "" && sortable[request.Sort] {
-		q = q.OrderBy(fmt.Sprintf("%s %s", request.Sort, request.Order))
+		q = q.OrderBy(fmt.Sprintf("c.%s %s", request.Sort, request.Order))
 	}
 
 	query, args, err := q.Limit(uint64(request.Limit)).Offset(uint64(request.Offset())).ToSql()
@@ -95,7 +124,7 @@ func (r *Repository) FindMany(request *api.Request) (*Categories, int, error) {
 		return nil, 0, err
 	}
 
-	query, args, err = q.RemoveColumns().Columns("COUNT(id)").ToSql()
+	query, args, err = base.RemoveColumns().Columns("COUNT(c.id)").ToSql()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -111,16 +140,17 @@ func (r *Repository) FindMany(request *api.Request) (*Categories, int, error) {
 
 // ByBook retrieves a category by a book and category ID.
 func (r *Repository) ByBook(book *book.Book, id *uuid.UUID) (*Category, error) {
-	query := `
-		SELECT categories.* 
-		FROM categories 
-		JOIN books_categories AS bc ON bc.category_id = categories.id
+	query := fmt.Sprintf(`
+		SELECT %s
+		FROM categories AS c
+		JOIN users AS u ON u.id = c.created_by
+		JOIN books_categories AS bc ON bc.category_id = c.id
 		JOIN books AS b ON b.id = bc.book_id
-		WHERE 
-		    b.id = ? AND categories.id = ?
-		    AND categories.deleted_at IS NULL
+		WHERE
+			b.id = ? AND c.id = ?
+			AND c.deleted_at IS NULL
 			AND bc.deleted_at IS NULL AND b.deleted_at IS NULL
-	`
+	`, selectClause())
 
 	category := &Category{}
 	if err := r.database.Get(category, query, book.Id, id); err != nil {
@@ -142,7 +172,7 @@ func (r *Repository) Create(c *models.Category) (*Category, error) {
 		Description: c.Description,
 		Color:       c.Color,
 		Icon:        c.Icon,
-		CreatedBy:   c.CreatedBy,
+		CreatedByID: c.CreatedBy,
 		CreatedAt:   time.Now(),
 	}
 
@@ -155,7 +185,7 @@ func (r *Repository) Create(c *models.Category) (*Category, error) {
 		return nil, err
 	}
 
-	return category, nil
+	return r.Find(id)
 }
 
 // Update persists changes to an existing category in the database.

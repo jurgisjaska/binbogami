@@ -78,13 +78,24 @@ func (m *mockCategoryRepository) Create(c *models.Category) (*category.Category,
 	if m.failOnCreate {
 		return nil, errors.New("database error creating category")
 	}
+	var createdBy *user.User
+	if c.CreatedBy != nil {
+		createdBy = &user.User{
+			Id:      *c.CreatedBy,
+			Email:   "jack.oneil@sgc.example.com",
+			Name:    "Jack",
+			Surname: "O'Neill",
+			Role:    user.RoleOwner,
+		}
+	}
 	entity := &category.Category{
 		Id:          uuid.New(),
 		Name:        c.Name,
 		Description: c.Description,
 		Color:       c.Color,
 		Icon:        c.Icon,
-		CreatedBy:   c.CreatedBy,
+		CreatedByID: c.CreatedBy,
+		CreatedBy:   createdBy,
 		CreatedAt:   time.Now(),
 	}
 	if m.categories == nil {
@@ -121,6 +132,27 @@ func createCategoryTestFixtures() map[uuid.UUID]*category.Category {
 	danielID := uuid.MustParse("2b63b228-b21c-11ee-9a7a-5ab75f0c1cab")
 
 	now := time.Now()
+	jackPos := "Colonel"
+	danielPos := "Archaeologist"
+	jack := &user.User{
+		Id:        jackID,
+		Email:     "jack.oneil@sgc.example.com",
+		Name:      "Jack",
+		Surname:   "O'Neill",
+		Position:  &jackPos,
+		Role:      user.RoleOwner,
+		CreatedAt: now,
+	}
+	daniel := &user.User{
+		Id:        danielID,
+		Email:     "daniel.jackson@sgc.example.com",
+		Name:      "Daniel",
+		Surname:   "Jackson",
+		Position:  &danielPos,
+		Role:      user.RoleDefault,
+		CreatedAt: now,
+	}
+
 	desc1 := "P90 ammo, C4, and standard issue gear"
 	desc2 := "Tools and resources for archaeological analysis"
 	desc3 := "Off-book acquisitions (Unauthorized)"
@@ -144,7 +176,8 @@ func createCategoryTestFixtures() map[uuid.UUID]*category.Category {
 			Description: &desc1,
 			Color:       &color1,
 			Icon:        &icon1,
-			CreatedBy:   &jackID,
+			CreatedByID: &jackID,
+			CreatedBy:   jack,
 			CreatedAt:   now,
 		},
 		cat2ID: {
@@ -153,7 +186,8 @@ func createCategoryTestFixtures() map[uuid.UUID]*category.Category {
 			Description: &desc2,
 			Color:       &color2,
 			Icon:        &icon2,
-			CreatedBy:   &danielID,
+			CreatedByID: &danielID,
+			CreatedBy:   daniel,
 			CreatedAt:   now,
 		},
 		catDeletedID: {
@@ -162,7 +196,8 @@ func createCategoryTestFixtures() map[uuid.UUID]*category.Category {
 			Description: &desc3,
 			Color:       &color3,
 			Icon:        &icon3,
-			CreatedBy:   &jackID,
+			CreatedByID: &jackID,
+			CreatedBy:   jack,
 			CreatedAt:   now,
 			DeletedAt:   &now,
 		},
@@ -184,7 +219,7 @@ func TestCategoryIndex(t *testing.T) {
 			targetURL:      "/v1/categories",
 			mockRepo:       &mockCategoryRepository{categories: createCategoryTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"Mission Supplies", "Artifact Research", "boxes-stacked", "microscope"},
+			expectInBody:   []string{"Mission Supplies", "Artifact Research", "boxes-stacked", "microscope", `"created_by":{"id":`, "jack.oneil@sgc.example.com", "daniel.jackson@sgc.example.com"},
 		},
 		{
 			name:           "Database error on FindMany",
@@ -233,7 +268,7 @@ func TestCategoryShow(t *testing.T) {
 			targetURL:      "/v1/categories/d4c3b2a1-0e9f-48d7-b6c5-a4b3c2d1e0f9",
 			mockRepo:       &mockCategoryRepository{categories: createCategoryTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"d4c3b2a1-0e9f-48d7-b6c5-a4b3c2d1e0f9", "Mission Supplies", "boxes-stacked"},
+			expectInBody:   []string{"d4c3b2a1-0e9f-48d7-b6c5-a4b3c2d1e0f9", "Mission Supplies", "boxes-stacked", `"created_by":{"id":`, "jack.oneil@sgc.example.com"},
 		},
 		{
 			name:           "Show non-existent category UUID",
@@ -308,11 +343,13 @@ func TestCategoryCreate(t *testing.T) {
 			authUserID:     &jackID,
 			mockRepo:       &mockCategoryRepository{categories: createCategoryTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"Gate Maintenance", "#FF5722", "wrench", jackID.String()},
+			expectInBody:   []string{"Gate Maintenance", "#FF5722", "wrench", `"created_by":{"id":"` + jackID.String() + `"`, "jack.oneil@sgc.example.com"},
 			verifyCreated: func(t *testing.T, repo *mockCategoryRepository) {
 				require.NotNil(t, repo.lastCreated)
+				require.NotNil(t, repo.lastCreated.CreatedByID)
+				assert.Equal(t, jackID, *repo.lastCreated.CreatedByID)
 				require.NotNil(t, repo.lastCreated.CreatedBy)
-				assert.Equal(t, jackID, *repo.lastCreated.CreatedBy)
+				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.Id)
 			},
 		},
 		{
@@ -321,14 +358,16 @@ func TestCategoryCreate(t *testing.T) {
 			authUserID:     &jackID,
 			mockRepo:       &mockCategoryRepository{categories: createCategoryTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"Off-World Recon", jackID.String()},
+			expectInBody:   []string{"Off-World Recon", `"created_by":{"id":"` + jackID.String() + `"`},
 			verifyCreated: func(t *testing.T, repo *mockCategoryRepository) {
 				require.NotNil(t, repo.lastCreated)
 				assert.Nil(t, repo.lastCreated.Description)
 				assert.Nil(t, repo.lastCreated.Color)
 				assert.Nil(t, repo.lastCreated.Icon)
+				require.NotNil(t, repo.lastCreated.CreatedByID)
+				assert.Equal(t, jackID, *repo.lastCreated.CreatedByID)
 				require.NotNil(t, repo.lastCreated.CreatedBy)
-				assert.Equal(t, jackID, *repo.lastCreated.CreatedBy)
+				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.Id)
 			},
 		},
 		{
@@ -337,12 +376,14 @@ func TestCategoryCreate(t *testing.T) {
 			authUserID:     &jackID,
 			mockRepo:       &mockCategoryRepository{categories: createCategoryTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"Asgard Logistics", jackID.String()},
+			expectInBody:   []string{"Asgard Logistics", `"created_by":{"id":"` + jackID.String() + `"`},
 			verifyCreated: func(t *testing.T, repo *mockCategoryRepository) {
 				require.NotNil(t, repo.lastCreated)
+				require.NotNil(t, repo.lastCreated.CreatedByID)
+				assert.Equal(t, jackID, *repo.lastCreated.CreatedByID)
+				assert.NotEqual(t, spoofedID, *repo.lastCreated.CreatedByID)
 				require.NotNil(t, repo.lastCreated.CreatedBy)
-				assert.Equal(t, jackID, *repo.lastCreated.CreatedBy)
-				assert.NotEqual(t, spoofedID, *repo.lastCreated.CreatedBy)
+				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.Id)
 			},
 		},
 		{
@@ -479,7 +520,7 @@ func TestCategoryUpdate(t *testing.T) {
 			payload:        `{"name":"SG-1 Mission Gear","description":"Updated standard issue gear","color":"#009688","icon":"shield"}`,
 			mockRepo:       &mockCategoryRepository{categories: createCategoryTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{cat1ID, "SG-1 Mission Gear", "Updated standard issue gear", "#009688", "shield"},
+			expectInBody:   []string{cat1ID, "SG-1 Mission Gear", "Updated standard issue gear", "#009688", "shield", `"created_by":{"id":`, "jack.oneil@sgc.example.com"},
 			verifyUpdated: func(t *testing.T, repo *mockCategoryRepository) {
 				require.NotNil(t, repo.lastUpdated)
 				assert.Equal(t, "SG-1 Mission Gear", repo.lastUpdated.Name)
@@ -614,7 +655,7 @@ func TestCategoryDestroy(t *testing.T) {
 			targetURL:      "/v1/categories/" + cat1ID,
 			mockRepo:       &mockCategoryRepository{categories: createCategoryTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{cat1ID, "Mission Supplies"},
+			expectInBody:   []string{cat1ID, "Mission Supplies", `"created_by":{"id":`, "jack.oneil@sgc.example.com"},
 			verifyDeleted: func(t *testing.T, repo *mockCategoryRepository) {
 				require.NotNil(t, repo.lastUpdated)
 				assert.NotNil(t, repo.lastUpdated.DeletedAt)
