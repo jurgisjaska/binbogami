@@ -4,13 +4,18 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/json"
 	"errors"
+	"io"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/jurgisjaska/binbogami/internal/api/models"
+	"github.com/jurgisjaska/binbogami/internal/database/book"
+	"github.com/jurgisjaska/binbogami/internal/database/user"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -22,10 +27,20 @@ type stubConnector struct {
 func (c *stubConnector) Connect(context.Context) (driver.Conn, error) { return c.conn, nil }
 func (c *stubConnector) Driver() driver.Driver                        { return nil }
 
+type stubQueryResponse struct {
+	columns []string
+	rows    [][]driver.Value
+	err     error
+}
+
 type stubConn struct {
-	lastQuery string
-	lastArgs  []driver.NamedValue
-	execErr   error
+	lastQuery  string
+	lastArgs   []driver.NamedValue
+	queries    []string
+	queryArgs  [][]driver.NamedValue
+	execErr    error
+	queryResps []stubQueryResponse
+	queryIdx   int
 }
 
 func (c *stubConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("not implemented") }
@@ -40,13 +55,79 @@ func (c *stubConn) ExecContext(_ context.Context, query string, args []driver.Na
 	return driver.RowsAffected(1), nil
 }
 
+func (c *stubConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	c.queries = append(c.queries, query)
+	c.queryArgs = append(c.queryArgs, args)
+	if c.queryIdx >= len(c.queryResps) {
+		return nil, errors.New("unexpected query")
+	}
+	resp := c.queryResps[c.queryIdx]
+	c.queryIdx++
+	if resp.err != nil {
+		return nil, resp.err
+	}
+	return &stubRows{columns: resp.columns, rows: resp.rows}, nil
+}
+
+type stubRows struct {
+	columns []string
+	rows    [][]driver.Value
+	idx     int
+}
+
+func (r *stubRows) Columns() []string { return r.columns }
+func (r *stubRows) Close() error      { return nil }
+func (r *stubRows) Next(dest []driver.Value) error {
+	if r.idx >= len(r.rows) {
+		return io.EOF
+	}
+	copy(dest, r.rows[r.idx])
+	r.idx++
+	return nil
+}
+
+var categoryUserColumns = []string{
+	"id",
+	"name",
+	"description",
+	"color",
+	"icon",
+	"created_by",
+	"created_at",
+	"updated_at",
+	"deleted_at",
+	"created_by_user.id",
+	"created_by_user.email",
+	"created_by_user.name",
+	"created_by_user.surname",
+	"created_by_user.position",
+	"created_by_user.role",
+	"created_by_user.created_at",
+	"created_by_user.updated_at",
+	"created_by_user.confirmed_at",
+	"created_by_user.deleted_at",
+}
+
 func TestCategoryStruct(t *testing.T) {
 	id := uuid.New()
-	createdBy := uuid.MustParse("05e7257a-b21c-11ee-9a7a-5ab75f0c1cab")
-	now := time.Now()
+	jackID := uuid.MustParse("05e7257a-b21c-11ee-9a7a-5ab75f0c1cab")
+	now := time.Now().UTC().Truncate(time.Second)
 	desc := "P90 ammo, C4, and standard issue gear"
 	color := "#4CAF50"
 	icon := "boxes-stacked"
+	position := "Colonel"
+	creator := &user.User{
+		Id:          jackID,
+		Email:       "jack.oneil@sgc.example.com",
+		Name:        "Jack",
+		Surname:     "O'Neill",
+		Position:    &position,
+		Salt:        "secret-salt",
+		Password:    "secret-password",
+		Role:        user.RoleOwner,
+		CreatedAt:   now,
+		ConfirmedAt: &now,
+	}
 
 	tests := []struct {
 		name     string
@@ -60,7 +141,8 @@ func TestCategoryStruct(t *testing.T) {
 				Description: &desc,
 				Color:       &color,
 				Icon:        &icon,
-				CreatedBy:   &createdBy,
+				CreatedByID: &jackID,
+				CreatedBy:   creator,
 				CreatedAt:   now,
 				UpdatedAt:   nil,
 				DeletedAt:   nil,
@@ -74,7 +156,8 @@ func TestCategoryStruct(t *testing.T) {
 				Description: nil,
 				Color:       nil,
 				Icon:        nil,
-				CreatedBy:   &createdBy,
+				CreatedByID: &jackID,
+				CreatedBy:   creator,
 				CreatedAt:   now,
 				UpdatedAt:   nil,
 				DeletedAt:   nil,
@@ -86,7 +169,8 @@ func TestCategoryStruct(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.NotNil(t, tt.category.Id)
 			assert.NotEmpty(t, tt.category.Name)
-			assert.Equal(t, &createdBy, tt.category.CreatedBy)
+			assert.Equal(t, &jackID, tt.category.CreatedByID)
+			assert.Equal(t, creator, tt.category.CreatedBy)
 			if tt.category.Description != nil {
 				assert.Equal(t, desc, *tt.category.Description)
 			}
@@ -96,6 +180,22 @@ func TestCategoryStruct(t *testing.T) {
 			if tt.category.Icon != nil {
 				assert.Equal(t, icon, *tt.category.Icon)
 			}
+
+			raw, err := json.Marshal(tt.category)
+			require.NoError(t, err)
+
+			var payload map[string]any
+			require.NoError(t, json.Unmarshal(raw, &payload))
+
+			createdByObj, ok := payload["created_by"].(map[string]any)
+			require.True(t, ok, "created_by should serialize as a user object")
+			assert.Equal(t, jackID.String(), createdByObj["id"])
+			assert.Equal(t, "jack.oneil@sgc.example.com", createdByObj["email"])
+			assert.Equal(t, "Jack", createdByObj["name"])
+			assert.Equal(t, "O'Neill", createdByObj["surname"])
+			assert.Equal(t, "Colonel", createdByObj["position"])
+			assert.NotContains(t, createdByObj, "salt")
+			assert.NotContains(t, createdByObj, "password")
 		})
 	}
 }
@@ -116,8 +216,194 @@ func TestSortable(t *testing.T) {
 	}
 }
 
+func TestRepositoryFind(t *testing.T) {
+	catID := uuid.MustParse("d4c3b2a1-0e9f-48d7-b6c5-a4b3c2d1e0f9")
+	jackID := uuid.MustParse("05e7257a-b21c-11ee-9a7a-5ab75f0c1cab")
+	now := time.Date(2026, 9, 18, 12, 0, 0, 0, time.UTC)
+
+	conn := &stubConn{
+		queryResps: []stubQueryResponse{
+			{
+				columns: categoryUserColumns,
+				rows: [][]driver.Value{
+					{
+						catID.String(), "Mission Supplies", "P90 ammo and C4", "#4CAF50", "boxes-stacked",
+						jackID.String(), now, nil, nil,
+						jackID.String(), "jack.oneil@sgc.example.com", "Jack", "O'Neill", "Colonel", int64(user.RoleOwner),
+						now, nil, now, nil,
+					},
+				},
+			},
+		},
+	}
+	db := sqlx.NewDb(sql.OpenDB(&stubConnector{conn: conn}), "mysql")
+	t.Cleanup(func() { _ = db.Close() })
+
+	repo := CreateCategory(db)
+	entity, err := repo.Find(catID)
+
+	require.NoError(t, err)
+	require.NotNil(t, entity)
+	assert.Equal(t, catID, entity.Id)
+	assert.Equal(t, "Mission Supplies", entity.Name)
+	require.NotNil(t, entity.CreatedByID)
+	assert.Equal(t, jackID, *entity.CreatedByID)
+	require.NotNil(t, entity.CreatedBy)
+	assert.Equal(t, jackID, entity.CreatedBy.Id)
+	assert.Equal(t, "jack.oneil@sgc.example.com", entity.CreatedBy.Email)
+	assert.Equal(t, "Jack", entity.CreatedBy.Name)
+	assert.Equal(t, "O'Neill", entity.CreatedBy.Surname)
+	require.NotNil(t, entity.CreatedBy.Position)
+	assert.Equal(t, "Colonel", *entity.CreatedBy.Position)
+	assert.Equal(t, user.RoleOwner, entity.CreatedBy.Role)
+	require.Len(t, conn.queries, 1)
+	assert.Contains(t, conn.queries[0], "JOIN users AS u ON u.id = c.created_by")
+}
+
+func TestRepositoryFindByName(t *testing.T) {
+	catID := uuid.MustParse("d4c3b2a1-0e9f-48d7-b6c5-a4b3c2d1e0f9")
+	danielID := uuid.MustParse("2b63b228-b21c-11ee-9a7a-5ab75f0c1cab")
+	now := time.Date(2026, 9, 18, 12, 0, 0, 0, time.UTC)
+
+	conn := &stubConn{
+		queryResps: []stubQueryResponse{
+			{
+				columns: categoryUserColumns,
+				rows: [][]driver.Value{
+					{
+						catID.String(), "Artifact Research", nil, nil, nil,
+						danielID.String(), now, nil, nil,
+						danielID.String(), "daniel.jackson@sgc.example.com", "Daniel", "Jackson", nil, int64(user.RoleDefault),
+						now, nil, now, nil,
+					},
+				},
+			},
+		},
+	}
+	db := sqlx.NewDb(sql.OpenDB(&stubConnector{conn: conn}), "mysql")
+	t.Cleanup(func() { _ = db.Close() })
+
+	repo := CreateCategory(db)
+	entity, err := repo.FindByName("Artifact Research")
+
+	require.NoError(t, err)
+	require.NotNil(t, entity)
+	require.NotNil(t, entity.CreatedBy)
+	assert.Equal(t, danielID, entity.CreatedBy.Id)
+	assert.Equal(t, "Daniel", entity.CreatedBy.Name)
+	assert.Nil(t, entity.CreatedBy.Position)
+	require.Len(t, conn.queries, 1)
+	assert.Contains(t, conn.queries[0], "JOIN users AS u ON u.id = c.created_by")
+	assert.Contains(t, conn.queries[0], "WHERE c.name = ?")
+}
+
+func TestRepositoryFindMany(t *testing.T) {
+	cat1ID := uuid.MustParse("d4c3b2a1-0e9f-48d7-b6c5-a4b3c2d1e0f9")
+	cat2ID := uuid.MustParse("f9e8d7c6-b5a4-4321-80f1-e2d3c4b5a697")
+	jackID := uuid.MustParse("05e7257a-b21c-11ee-9a7a-5ab75f0c1cab")
+	danielID := uuid.MustParse("2b63b228-b21c-11ee-9a7a-5ab75f0c1cab")
+	now := time.Date(2026, 9, 18, 12, 0, 0, 0, time.UTC)
+
+	conn := &stubConn{
+		queryResps: []stubQueryResponse{
+			{
+				columns: categoryUserColumns,
+				rows: [][]driver.Value{
+					{
+						cat1ID.String(), "Mission Supplies", "P90 ammo", "#4CAF50", "boxes-stacked",
+						jackID.String(), now, nil, nil,
+						jackID.String(), "jack.oneil@sgc.example.com", "Jack", "O'Neill", "Colonel", int64(user.RoleOwner),
+						now, nil, now, nil,
+					},
+					{
+						cat2ID.String(), "Artifact Research", "Translation tools", "#2196F3", "microscope",
+						danielID.String(), now, nil, nil,
+						danielID.String(), "daniel.jackson@sgc.example.com", "Daniel", "Jackson", "Archaeologist", int64(user.RoleDefault),
+						now, nil, now, nil,
+					},
+				},
+			},
+			{
+				columns: []string{"COUNT(c.id)"},
+				rows:    [][]driver.Value{{int64(2)}},
+			},
+		},
+	}
+	db := sqlx.NewDb(sql.OpenDB(&stubConnector{conn: conn}), "mysql")
+	t.Cleanup(func() { _ = db.Close() })
+
+	repo := CreateCategory(db)
+	entities, count, err := repo.FindMany(&api.Request{
+		Page:   1,
+		Limit:  25,
+		Search: "mission",
+		Sort:   "name",
+		Order:  "asc",
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, count)
+	require.NotNil(t, entities)
+	require.Len(t, *entities, 2)
+
+	first := (*entities)[0]
+	second := (*entities)[1]
+	require.NotNil(t, first.CreatedBy)
+	require.NotNil(t, second.CreatedBy)
+	assert.Equal(t, jackID, first.CreatedBy.Id)
+	assert.Equal(t, "Jack", first.CreatedBy.Name)
+	assert.Equal(t, danielID, second.CreatedBy.Id)
+	assert.Equal(t, "Daniel", second.CreatedBy.Name)
+
+	require.Len(t, conn.queries, 2)
+	assert.Contains(t, conn.queries[0], "JOIN users AS u ON u.id = c.created_by")
+	assert.Contains(t, conn.queries[0], "c.deleted_at IS NULL")
+	assert.Contains(t, conn.queries[0], "c.name LIKE ?")
+	assert.Contains(t, conn.queries[0], "ORDER BY c.name asc")
+	assert.Contains(t, conn.queries[1], "SELECT COUNT(c.id) FROM categories AS c")
+	assert.NotContains(t, conn.queries[1], "ORDER BY")
+}
+
+func TestRepositoryByBook(t *testing.T) {
+	bookID := uuid.MustParse("a1b2c3d4-e5f6-4789-9012-3456789abcde")
+	catID := uuid.MustParse("d4c3b2a1-0e9f-48d7-b6c5-a4b3c2d1e0f9")
+	carterID := uuid.MustParse("1adcdaf6-b21c-11ee-9a7a-5ab75f0c1cab")
+	now := time.Date(2026, 9, 18, 12, 0, 0, 0, time.UTC)
+
+	conn := &stubConn{
+		queryResps: []stubQueryResponse{
+			{
+				columns: categoryUserColumns,
+				rows: [][]driver.Value{
+					{
+						catID.String(), "Naquadah Lab", nil, nil, nil,
+						carterID.String(), now, nil, nil,
+						carterID.String(), "samantha.carter@sgc.example.com", "Samantha", "Carter", "Major", int64(user.RoleAdmin),
+						now, nil, now, nil,
+					},
+				},
+			},
+		},
+	}
+	db := sqlx.NewDb(sql.OpenDB(&stubConnector{conn: conn}), "mysql")
+	t.Cleanup(func() { _ = db.Close() })
+
+	repo := CreateCategory(db)
+	entity, err := repo.ByBook(&book.Book{Id: bookID}, &catID)
+
+	require.NoError(t, err)
+	require.NotNil(t, entity)
+	require.NotNil(t, entity.CreatedBy)
+	assert.Equal(t, carterID, entity.CreatedBy.Id)
+	assert.Equal(t, "Samantha", entity.CreatedBy.Name)
+	require.Len(t, conn.queries, 1)
+	assert.Contains(t, conn.queries[0], "JOIN users AS u ON u.id = c.created_by")
+	assert.Contains(t, conn.queries[0], "JOIN books_categories AS bc ON bc.category_id = c.id")
+}
+
 func TestRepositoryCreate(t *testing.T) {
 	jackID := uuid.MustParse("05e7257a-b21c-11ee-9a7a-5ab75f0c1cab")
+	now := time.Date(2026, 9, 18, 12, 0, 0, 0, time.UTC)
 	desc := "P90 ammo, C4, and standard issue gear"
 	color := "#4CAF50"
 	icon := "boxes-stacked"
@@ -126,13 +412,14 @@ func TestRepositoryCreate(t *testing.T) {
 		name        string
 		model       *models.Category
 		execErr     error
+		findErr     error
 		expectErr   bool
 		expectDesc  any
 		expectColor any
 		expectIcon  any
 	}{
 		{
-			name: "Persists category with all fields",
+			name: "Persists category with all fields and hydrates creator",
 			model: &models.Category{
 				Name:        "Mission Supplies",
 				Description: &desc,
@@ -145,7 +432,7 @@ func TestRepositoryCreate(t *testing.T) {
 			expectIcon:  icon,
 		},
 		{
-			name: "Persists category with optional fields nil",
+			name: "Persists category with optional fields nil and hydrates creator",
 			model: &models.Category{
 				Name:      "Off-World Recon",
 				CreatedBy: &jackID,
@@ -163,11 +450,37 @@ func TestRepositoryCreate(t *testing.T) {
 			execErr:   errors.New("duplicate entry"),
 			expectErr: true,
 		},
+		{
+			name: "Returns database error when reload after insert fails",
+			model: &models.Category{
+				Name:      "Mission Supplies",
+				CreatedBy: &jackID,
+			},
+			findErr:   errors.New("failed to reload category"),
+			expectErr: true,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			conn := &stubConn{execErr: tt.execErr}
+			hydratedID := uuid.MustParse("d4c3b2a1-0e9f-48d7-b6c5-a4b3c2d1e0f9")
+			conn := &stubConn{
+				execErr: tt.execErr,
+				queryResps: []stubQueryResponse{
+					{
+						columns: categoryUserColumns,
+						rows: [][]driver.Value{
+							{
+								hydratedID.String(), tt.model.Name, tt.expectDesc, tt.expectColor, tt.expectIcon,
+								jackID.String(), now, nil, nil,
+								jackID.String(), "jack.oneil@sgc.example.com", "Jack", "O'Neill", "Colonel", int64(user.RoleOwner),
+								now, nil, now, nil,
+							},
+						},
+						err: tt.findErr,
+					},
+				},
+			}
 			db := sqlx.NewDb(sql.OpenDB(&stubConnector{conn: conn}), "mysql")
 			t.Cleanup(func() { _ = db.Close() })
 
@@ -184,7 +497,11 @@ func TestRepositoryCreate(t *testing.T) {
 			require.NotNil(t, entity)
 			assert.NotEqual(t, uuid.Nil, entity.Id)
 			assert.Equal(t, tt.model.Name, entity.Name)
-			assert.Equal(t, tt.model.CreatedBy, entity.CreatedBy)
+			require.NotNil(t, entity.CreatedByID)
+			assert.Equal(t, jackID, *entity.CreatedByID)
+			require.NotNil(t, entity.CreatedBy)
+			assert.Equal(t, jackID, entity.CreatedBy.Id)
+			assert.Equal(t, "jack.oneil@sgc.example.com", entity.CreatedBy.Email)
 			assert.Contains(t, conn.lastQuery, "INSERT INTO categories (id, name, description, color, icon, created_by, created_at)")
 			require.Len(t, conn.lastArgs, 7)
 			assert.Equal(t, tt.model.Name, conn.lastArgs[1].Value)
@@ -192,12 +509,15 @@ func TestRepositoryCreate(t *testing.T) {
 			assert.Equal(t, tt.expectColor, conn.lastArgs[3].Value)
 			assert.Equal(t, tt.expectIcon, conn.lastArgs[4].Value)
 			assert.Equal(t, jackID.String(), conn.lastArgs[5].Value)
+			require.Len(t, conn.queries, 1)
+			assert.Contains(t, conn.queries[0], "JOIN users AS u ON u.id = c.created_by")
 		})
 	}
 }
 
 func TestRepositoryUpdate(t *testing.T) {
 	catID := uuid.MustParse("d4c3b2a1-0e9f-48d7-b6c5-a4b3c2d1e0f9")
+	jackID := uuid.MustParse("05e7257a-b21c-11ee-9a7a-5ab75f0c1cab")
 	now := time.Date(2026, 9, 18, 12, 0, 0, 0, time.UTC)
 	desc := "Updated SG-1 tactical gear"
 	color := "#2196F3"
@@ -210,14 +530,21 @@ func TestRepositoryUpdate(t *testing.T) {
 		expectErr bool
 	}{
 		{
-			name: "Updates category fields",
+			name: "Updates category fields with hydrated creator",
 			category: &Category{
 				Id:          catID,
 				Name:        "Tactical Gear",
 				Description: &desc,
 				Color:       &color,
 				Icon:        &icon,
-				UpdatedAt:   &now,
+				CreatedByID: &jackID,
+				CreatedBy: &user.User{
+					Id:      jackID,
+					Email:   "jack.oneil@sgc.example.com",
+					Name:    "Jack",
+					Surname: "O'Neill",
+				},
+				UpdatedAt: &now,
 			},
 		},
 		{

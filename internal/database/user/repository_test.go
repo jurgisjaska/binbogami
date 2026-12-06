@@ -122,3 +122,26 @@ func TestRepositoryCreate(t *testing.T) {
 		})
 	}
 }
+
+func TestSelectColumns(t *testing.T) {
+	columns := SelectColumns("u", "created_by_user")
+
+	expected := []string{
+		"u.id AS `created_by_user.id`",
+		"u.email AS `created_by_user.email`",
+		"u.name AS `created_by_user.name`",
+		"u.surname AS `created_by_user.surname`",
+		"u.position AS `created_by_user.position`",
+		"u.role AS `created_by_user.role`",
+		"u.created_at AS `created_by_user.created_at`",
+		"u.updated_at AS `created_by_user.updated_at`",
+		"u.confirmed_at AS `created_by_user.confirmed_at`",
+		"u.deleted_at AS `created_by_user.deleted_at`",
+	}
+
+	assert.Equal(t, expected, columns)
+	for _, col := range columns {
+		assert.NotContains(t, col, "salt")
+		assert.NotContains(t, col, "password")
+	}
+}
