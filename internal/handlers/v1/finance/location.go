@@ -29,7 +29,6 @@ func (h *Location) initialize() *Location {
 	h.entryRepository = entry.CreateEntry(h.database)
 
 	h.echo.GET("/locations", h.index)
-	// stats
 	h.echo.GET("/locations/:id", h.show)
 
 	h.echo.POST("/locations", h.create)
