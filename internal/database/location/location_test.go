@@ -192,6 +192,18 @@ func TestLocationStruct(t *testing.T) {
 	}
 }
 
+func TestSelectColumns(t *testing.T) {
+	columns := SelectColumns("l", "location")
+	assert.Equal(t, []string{
+		"l.id AS `location.id`",
+		"l.name AS `location.name`",
+		"l.description AS `location.description`",
+		"l.address AS `location.address`",
+		"l.created_at AS `location.created_at`",
+		"l.updated_at AS `location.updated_at`",
+	}, columns)
+}
+
 func TestSortable(t *testing.T) {
 	expectedFields := []string{"name", "description", "address", "created_at"}
 	for _, field := range expectedFields {

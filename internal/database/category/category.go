@@ -32,11 +32,11 @@ type (
 		Icon        *string   `db:"icon" json:"icon"`
 
 		CreatedByID *uuid.UUID `db:"created_by" json:"-"`
-		CreatedBy   *user.User `db:"created_by_user" json:"created_by"`
+		CreatedBy   *user.User `db:"created_by_user" json:"created_by,omitempty"`
 
 		CreatedAt time.Time  `db:"created_at" json:"created_at"`
 		UpdatedAt *time.Time `db:"updated_at" json:"updated_at"`
-		DeletedAt *time.Time `db:"deleted_at" json:"deleted_at"`
+		DeletedAt *time.Time `db:"deleted_at" json:"deleted_at,omitempty"`
 	}
 
 	Categories []Category
@@ -51,6 +51,27 @@ var sortable = map[string]bool{
 	"name":        true,
 	"description": true,
 	"created_at":  true,
+}
+
+// SelectColumns returns SQL select expressions for category fields
+// aliased under the given sqlx struct tag prefix.
+func SelectColumns(alias, prefix string) []string {
+	fields := []string{
+		"id",
+		"name",
+		"description",
+		"color",
+		"icon",
+		"created_at",
+		"updated_at",
+	}
+
+	columns := make([]string, len(fields))
+	for i, field := range fields {
+		columns[i] = fmt.Sprintf("%s.%s AS `%s.%s`", alias, field, prefix, field)
+	}
+
+	return columns
 }
 
 func selectColumns() []string {
