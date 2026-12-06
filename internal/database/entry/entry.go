@@ -2,6 +2,7 @@ package entry
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Masterminds/squirrel"
@@ -10,6 +11,7 @@ import (
 	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/jurgisjaska/binbogami/internal/api/models"
 	"github.com/jurgisjaska/binbogami/internal/database"
+	"github.com/jurgisjaska/binbogami/internal/database/user"
 )
 
 type (
@@ -20,17 +22,19 @@ type (
 		FindManyByCategory(id uuid.UUID, request *api.Request) (*Entries, int, error)
 		FindManyByLocation(id uuid.UUID, request *api.Request) (*Entries, int, error)
 		Create(e *models.Entry) (*Entry, error)
+		Update(e *Entry) error
 	}
 
 	Entry struct {
-		Id          uuid.UUID `json:"id"`
-		Amount      float64   `json:"amount"`
-		Description *string   `json:"description"`
+		Id          uuid.UUID `db:"id" json:"id"`
+		Amount      float64   `db:"amount" json:"amount"`
+		Description *string   `db:"description" json:"description"`
 
-		BookId     uuid.UUID  `db:"book_id" json:"book_id"`
-		CategoryId *uuid.UUID `db:"category_id" json:"category_id"`
-		LocationId *uuid.UUID `db:"location_id" json:"location_id"`
-		CreatedBy  *uuid.UUID `db:"created_by" json:"created_by"`
+		BookId      uuid.UUID  `db:"book_id" json:"book_id"`
+		CategoryId  uuid.UUID  `db:"category_id" json:"category_id"`
+		LocationId  uuid.UUID  `db:"location_id" json:"location_id"`
+		CreatedByID *uuid.UUID `db:"created_by" json:"-"`
+		CreatedBy   *user.User `db:"created_by_user" json:"created_by"`
 
 		CreatedAt time.Time  `db:"created_at" json:"created_at"`
 		UpdatedAt *time.Time `db:"updated_at" json:"updated_at"`
@@ -50,9 +54,25 @@ var sortable = map[string]bool{
 	"created_at":  true,
 }
 
+func selectColumns() []string {
+	return append([]string{"e.*"}, user.SelectColumns("u", "created_by_user")...)
+}
+
+func selectClause() string {
+	return strings.Join(selectColumns(), ", ")
+}
+
+// Find retrieves an entry by its ID.
 func (r *Repository) Find(id uuid.UUID) (*Entry, error) {
 	e := &Entry{}
-	err := r.database.Get(e, "SELECT * FROM entries WHERE id = ? AND deleted_at IS NULL", id)
+	query := fmt.Sprintf(`
+		SELECT %s
+		FROM entries AS e
+		JOIN users AS u ON u.id = e.created_by
+		WHERE e.id = ? AND e.deleted_at IS NULL
+	`, selectClause())
+
+	err := r.database.Get(e, query, id)
 	if err != nil {
 		return nil, err
 	}
@@ -62,18 +82,22 @@ func (r *Repository) Find(id uuid.UUID) (*Entry, error) {
 
 func (r *Repository) FindMany(request *api.Request, filter *database.Filter) (*Entries, int, error) {
 	entries := &Entries{}
-	q := squirrel.Select("*").From("entries").Where("deleted_at IS NULL")
+	base := squirrel.Select(selectColumns()...).
+		From("entries AS e").
+		Join("users AS u ON u.id = e.created_by").
+		Where("e.deleted_at IS NULL")
 
 	if request.Search != "" {
-		q = q.Where(squirrel.Like{"description": fmt.Sprintf("%%%s%%", request.Search)})
-	}
-
-	if request.Sort != "" && sortable[request.Sort] {
-		q = q.OrderBy(fmt.Sprintf("%s %s", request.Sort, request.Order))
+		base = base.Where(squirrel.Like{"e.description": fmt.Sprintf("%%%s%%", request.Search)})
 	}
 
 	if filter != nil {
-		q = q.Where(filter.ToSql())
+		base = base.Where(filter.ToSql())
+	}
+
+	q := base
+	if request.Sort != "" && sortable[request.Sort] {
+		q = q.OrderBy(fmt.Sprintf("e.%s %s", request.Sort, request.Order))
 	}
 
 	query, args, err := q.Limit(uint64(request.Limit)).Offset(uint64(request.Offset())).ToSql()
@@ -86,7 +110,7 @@ func (r *Repository) FindMany(request *api.Request, filter *database.Filter) (*E
 		return nil, 0, err
 	}
 
-	query, args, err = q.RemoveColumns().Columns("COUNT(id)").ToSql()
+	query, args, err = base.RemoveColumns().Columns("COUNT(e.id)").ToSql()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -101,50 +125,72 @@ func (r *Repository) FindMany(request *api.Request, filter *database.Filter) (*E
 }
 
 func (r *Repository) FindManyByBook(id uuid.UUID, request *api.Request) (*Entries, int, error) {
-	f := database.Filter{Field: "book_id", Id: id}
+	f := database.Filter{Field: "e.book_id", Id: id}
 	return r.FindMany(request, &f)
 }
 
 func (r *Repository) FindManyByCategory(id uuid.UUID, request *api.Request) (*Entries, int, error) {
-	f := database.Filter{Field: "category_id", Id: id}
+	f := database.Filter{Field: "e.category_id", Id: id}
 	return r.FindMany(request, &f)
 }
 
 func (r *Repository) FindManyByLocation(id uuid.UUID, request *api.Request) (*Entries, int, error) {
-	f := database.Filter{Field: "location_id", Id: id}
+	f := database.Filter{Field: "e.location_id", Id: id}
 	return r.FindMany(request, &f)
 }
 
-// @deprecated
 func (r *Repository) Create(e *models.Entry) (*Entry, error) {
 	id, err := uuid.NewUUID()
 	if err != nil {
 		return nil, err
 	}
 
-	entry := &Entry{
+	entity := &Entry{
 		Id:          id,
 		Amount:      e.Amount,
 		Description: e.Description,
 		BookId:      e.BookId,
 		CategoryId:  e.CategoryId,
 		LocationId:  e.LocationId,
-		CreatedBy:   e.CreatedBy,
+		CreatedByID: e.CreatedBy,
 		CreatedAt:   time.Now(),
 	}
 
 	_, err = r.database.NamedExec(`
 		INSERT INTO entries (id, amount, description, book_id, category_id, location_id, created_by, created_at)
 		VALUES (:id, :amount, :description, :book_id, :category_id, :location_id, :created_by, :created_at)
-	`, entry)
+	`, entity)
 
 	if err != nil {
 		return nil, err
 	}
 
-	return entry, nil
+	return r.Find(id)
 }
 
+// Update persists changes to an existing entry in the database.
+func (r *Repository) Update(entity *Entry) error {
+	_, err := r.database.NamedExec(`
+		UPDATE entries
+		SET
+			amount = :amount,
+			description = :description,
+			book_id = :book_id,
+			category_id = :category_id,
+			location_id = :location_id,
+			updated_at = :updated_at,
+			deleted_at = :deleted_at
+		WHERE id = :id AND deleted_at IS NULL
+	`, entity)
+
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// CreateEntry creates a new instance of Repository with the specified database connection.
 func CreateEntry(d *sqlx.DB) *Repository {
 	return &Repository{database: d}
 }
