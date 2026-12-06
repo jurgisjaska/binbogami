@@ -93,6 +93,7 @@
     - JSON API payloads follow `snake_case` naming conventions.
 
 ## Agent Instructions
+- Always reuse or update existing functions, methods, and types when possible instead of creating duplicate variants.
 - When writing tests, place them in `_test.go` files in the same package.
 - Always use Go when writing helper scripts for agents.
 - When generating fixtures and other demo data always use Stargate SG-1 theme.
