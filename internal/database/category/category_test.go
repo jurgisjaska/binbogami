@@ -601,3 +601,110 @@ func TestRepositoryUpdate(t *testing.T) {
 		})
 	}
 }
+
+var categoryStatisticsColumns = []string{
+	"total",
+	"current_month",
+	"previous_month",
+}
+
+func TestRepositoryStatistics(t *testing.T) {
+	now := time.Date(2026, 1, 18, 12, 0, 0, 0, time.UTC)
+
+	expectedPrevStart := time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC)
+	expectedCurrStart := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	expectedNextStart := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+
+	t.Run("Returns active category count summary with month comparison", func(t *testing.T) {
+		conn := &stubConn{
+			queryResps: []stubQueryResponse{
+				{
+					columns: categoryStatisticsColumns,
+					rows: [][]driver.Value{
+						{int64(12), int64(3), int64(2)},
+					},
+				},
+			},
+		}
+		db := sqlx.NewDb(sql.OpenDB(&stubConnector{conn: conn}), "mysql")
+		t.Cleanup(func() { _ = db.Close() })
+
+		repo := CreateCategory(db)
+		stats, err := repo.Statistics(now)
+
+		require.NoError(t, err)
+		require.NotNil(t, stats)
+		assert.Equal(t, 12, stats.Total)
+		assert.Equal(t, 3, stats.CurrentMonth)
+		assert.Equal(t, 2, stats.PreviousMonth)
+		assert.Equal(t, 1, stats.Change)
+		require.NotNil(t, stats.ChangePercentage)
+		assert.Equal(t, 50.0, *stats.ChangePercentage)
+
+		raw, err := json.Marshal(stats)
+		require.NoError(t, err)
+		var payload map[string]any
+		require.NoError(t, json.Unmarshal(raw, &payload))
+		assert.Len(t, payload, 5)
+		assert.Equal(t, float64(12), payload["total"])
+		assert.Equal(t, float64(3), payload["current_month"])
+		assert.Equal(t, float64(2), payload["previous_month"])
+		assert.Equal(t, float64(1), payload["change"])
+		assert.Equal(t, 50.0, payload["change_percentage"])
+
+		require.Len(t, conn.queries, 1)
+		assert.Contains(t, conn.queries[0], "FROM categories")
+		assert.Contains(t, conn.queries[0], "WHERE deleted_at IS NULL")
+		assert.NotContains(t, conn.queries[0], "JOIN")
+		assert.NotContains(t, conn.queries[0], "GROUP BY")
+
+		require.Len(t, conn.queryArgs, 1)
+		require.Len(t, conn.queryArgs[0], 4)
+		assert.Equal(t, expectedCurrStart, conn.queryArgs[0][0].Value)
+		assert.Equal(t, expectedNextStart, conn.queryArgs[0][1].Value)
+		assert.Equal(t, expectedPrevStart, conn.queryArgs[0][2].Value)
+		assert.Equal(t, expectedCurrStart, conn.queryArgs[0][3].Value)
+	})
+
+	t.Run("Handles zero previous month with nil change percentage", func(t *testing.T) {
+		conn := &stubConn{
+			queryResps: []stubQueryResponse{
+				{
+					columns: categoryStatisticsColumns,
+					rows: [][]driver.Value{
+						{int64(4), int64(2), int64(0)},
+					},
+				},
+			},
+		}
+		db := sqlx.NewDb(sql.OpenDB(&stubConnector{conn: conn}), "mysql")
+		t.Cleanup(func() { _ = db.Close() })
+
+		repo := CreateCategory(db)
+		stats, err := repo.Statistics(now)
+
+		require.NoError(t, err)
+		require.NotNil(t, stats)
+		assert.Equal(t, 4, stats.Total)
+		assert.Equal(t, 2, stats.CurrentMonth)
+		assert.Equal(t, 0, stats.PreviousMonth)
+		assert.Equal(t, 2, stats.Change)
+		assert.Nil(t, stats.ChangePercentage)
+	})
+
+	t.Run("Returns error when query fails", func(t *testing.T) {
+		conn := &stubConn{
+			queryResps: []stubQueryResponse{
+				{err: errors.New("database query failed")},
+			},
+		}
+		db := sqlx.NewDb(sql.OpenDB(&stubConnector{conn: conn}), "mysql")
+		t.Cleanup(func() { _ = db.Close() })
+
+		repo := CreateCategory(db)
+		stats, err := repo.Statistics(now)
+
+		require.Error(t, err)
+		assert.Nil(t, stats)
+	})
+}

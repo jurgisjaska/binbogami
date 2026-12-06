@@ -29,6 +29,7 @@ func (h *Category) initialize() *Category {
 	h.entryRepository = entry.CreateEntry(h.database)
 
 	h.echo.GET("/categories", h.index)
+	h.echo.GET("/categories/statistics", h.statistics)
 	h.echo.GET("/categories/:id", h.show)
 
 	h.echo.POST("/categories", h.create)
@@ -55,6 +56,17 @@ func (h *Category) index(c *echo.Context) error {
 	}
 
 	return c.JSON(http.StatusOK, api.Success(categories, request, t))
+}
+
+// statistics retrieves active category count statistics comparing the current and previous month.
+func (h *Category) statistics(c *echo.Context) error {
+	stats, err := h.repository.Statistics(time.Now())
+	if err != nil {
+		h.auditlog.Error("category statistics error: failed to load category statistics", "error", err.Error())
+		return c.JSON(http.StatusInternalServerError, api.Error("failed to load category statistics"))
+	}
+
+	return c.JSON(http.StatusOK, api.Success(stats, api.CreateRequest(c)))
 }
 
 // show retrieves a category by ID, fetches the category from the database, and returns a JSON response.
