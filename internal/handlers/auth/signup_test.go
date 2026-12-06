@@ -49,8 +49,10 @@ func (m *mockSignupUserRepository) FindActiveByEmail(e string) (*user.User, erro
 func (m *mockSignupUserRepository) FindNotDeletedByEmail(e string) (*user.User, error) {
 	return nil, nil
 }
-func (m *mockSignupUserRepository) FindMany(filter string) (*user.Users, error) { return nil, nil }
-func (m *mockSignupUserRepository) UpdatePassword(u *user.User) error           { return nil }
+func (m *mockSignupUserRepository) FindMany(request *api.Request) (*user.Users, int, error) {
+	return nil, 0, nil
+}
+func (m *mockSignupUserRepository) UpdatePassword(u *user.User) error { return nil }
 
 type mockSignupInvitationRepository struct {
 	invitations map[uuid.UUID]*invitation.Invitation

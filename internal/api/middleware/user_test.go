@@ -9,6 +9,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/jurgisjaska/binbogami/internal/api/token"
 	"github.com/jurgisjaska/binbogami/internal/database/user"
 	"github.com/labstack/echo/v5"
@@ -41,9 +42,11 @@ func (m *mockUserRepository) FindActive(id uuid.UUID) (*user.User, error) {
 func (m *mockUserRepository) FindActiveByEmail(e string) (*user.User, error)     { return nil, nil }
 func (m *mockUserRepository) FindNotDeletedByEmail(e string) (*user.User, error) { return nil, nil }
 func (m *mockUserRepository) FindByEmail(e string) (*user.User, error)           { return nil, nil }
-func (m *mockUserRepository) FindMany(filter string) (*user.Users, error)        { return nil, nil }
-func (m *mockUserRepository) Create(u *user.User) error                          { return nil }
-func (m *mockUserRepository) UpdatePassword(u *user.User) error                  { return nil }
+func (m *mockUserRepository) FindMany(request *api.Request) (*user.Users, int, error) {
+	return nil, 0, nil
+}
+func (m *mockUserRepository) Create(u *user.User) error         { return nil }
+func (m *mockUserRepository) UpdatePassword(u *user.User) error { return nil }
 
 func TestUserActive(t *testing.T) {
 	now := time.Now()

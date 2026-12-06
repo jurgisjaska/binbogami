@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"io"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -21,10 +23,20 @@ type stubConnector struct {
 func (c *stubConnector) Connect(context.Context) (driver.Conn, error) { return c.conn, nil }
 func (c *stubConnector) Driver() driver.Driver                        { return nil }
 
+type stubQueryResponse struct {
+	columns []string
+	rows    [][]driver.Value
+	err     error
+}
+
 type stubConn struct {
-	lastQuery string
-	lastArgs  []driver.NamedValue
-	execErr   error
+	lastQuery  string
+	lastArgs   []driver.NamedValue
+	queries    []string
+	queryArgs  [][]driver.NamedValue
+	execErr    error
+	queryResps []stubQueryResponse
+	queryIdx   int
 }
 
 func (c *stubConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("not implemented") }
@@ -37,6 +49,52 @@ func (c *stubConn) ExecContext(_ context.Context, query string, args []driver.Na
 		return nil, c.execErr
 	}
 	return driver.RowsAffected(1), nil
+}
+
+func (c *stubConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	c.queries = append(c.queries, query)
+	c.queryArgs = append(c.queryArgs, args)
+	if c.queryIdx >= len(c.queryResps) {
+		return nil, errors.New("unexpected query")
+	}
+	resp := c.queryResps[c.queryIdx]
+	c.queryIdx++
+	if resp.err != nil {
+		return nil, resp.err
+	}
+	return &stubRows{columns: resp.columns, rows: resp.rows}, nil
+}
+
+type stubRows struct {
+	columns []string
+	rows    [][]driver.Value
+	idx     int
+}
+
+func (r *stubRows) Columns() []string { return r.columns }
+func (r *stubRows) Close() error      { return nil }
+func (r *stubRows) Next(dest []driver.Value) error {
+	if r.idx >= len(r.rows) {
+		return io.EOF
+	}
+	copy(dest, r.rows[r.idx])
+	r.idx++
+	return nil
+}
+
+var userColumns = []string{
+	"id",
+	"email",
+	"name",
+	"surname",
+	"position",
+	"salt",
+	"password",
+	"role",
+	"created_at",
+	"updated_at",
+	"confirmed_at",
+	"deleted_at",
 }
 
 func TestRepositoryCreate(t *testing.T) {
@@ -143,5 +201,234 @@ func TestSelectColumns(t *testing.T) {
 		assert.NotContains(t, col, "password")
 		assert.NotContains(t, col, "confirmed_at")
 		assert.NotContains(t, col, "deleted_at")
+	}
+}
+
+func TestRepositoryFind(t *testing.T) {
+	jackID := uuid.MustParse("05e7257a-b21c-11ee-9a7a-5ab75f0c1cab")
+	now := time.Date(2026, 2, 5, 13, 12, 16, 0, time.UTC)
+
+	tests := []struct {
+		name      string
+		queryResp stubQueryResponse
+		expectErr bool
+	}{
+		{
+			name: "Finds non-deleted user by ID",
+			queryResp: stubQueryResponse{
+				columns: userColumns,
+				rows: [][]driver.Value{
+					{
+						jackID.String(), "jack.oneil@sgc.example.com", "Jack", "O'Neil", "Colonel",
+						"bUcdCORadqkbqHa1", "hashed", int64(RoleOwner), now, now, now, nil,
+					},
+				},
+			},
+		},
+		{
+			name: "Returns error when user not found",
+			queryResp: stubQueryResponse{
+				err: sql.ErrNoRows,
+			},
+			expectErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			conn := &stubConn{queryResps: []stubQueryResponse{tt.queryResp}}
+			db := sqlx.NewDb(sql.OpenDB(&stubConnector{conn: conn}), "mysql")
+			t.Cleanup(func() { _ = db.Close() })
+
+			repo := CreateUser(db)
+			entity, err := repo.Find(jackID)
+
+			if tt.expectErr {
+				require.Error(t, err)
+				assert.Nil(t, entity)
+				return
+			}
+
+			require.NoError(t, err)
+			require.NotNil(t, entity)
+			assert.Equal(t, jackID, entity.Id)
+			assert.Equal(t, "jack.oneil@sgc.example.com", entity.Email)
+			assert.Equal(t, "Jack", entity.Name)
+			require.NotNil(t, entity.Position)
+			assert.Equal(t, "Colonel", *entity.Position)
+			require.Len(t, conn.queries, 1)
+			assert.Contains(t, conn.queries[0], "WHERE id = ? AND deleted_at IS NULL")
+		})
+	}
+}
+
+func TestRepositoryFindMany(t *testing.T) {
+	jackID := uuid.MustParse("05e7257a-b21c-11ee-9a7a-5ab75f0c1cab")
+	carterID := uuid.MustParse("1adcdaf6-b21c-11ee-9a7a-5ab75f0c1cab")
+	cameronID := uuid.MustParse("c0f8c245-1b3d-4d5f-9234-8c7d6e5f4a3b")
+	now := time.Date(2026, 2, 5, 13, 12, 16, 0, time.UTC)
+
+	tests := []struct {
+		name           string
+		request        *api.Request
+		queryResps     []stubQueryResponse
+		expectErr      bool
+		expectedCount  int
+		expectedLen    int
+		expectQueryHas []string
+		expectQueryNot []string
+		expectArgsLen  int
+	}{
+		{
+			name: "Default pagination returns non-deleted users including unconfirmed",
+			request: &api.Request{
+				Page:  1,
+				Limit: 25,
+				Order: "asc",
+			},
+			queryResps: []stubQueryResponse{
+				{
+					columns: userColumns,
+					rows: [][]driver.Value{
+						{
+							jackID.String(), "jack.oneil@sgc.example.com", "Jack", "O'Neil", "Colonel",
+							"bUcdCORadqkbqHa1", "hashed", int64(RoleOwner), now, now, now, nil,
+						},
+						{
+							cameronID.String(), "cameron.mitchell@sgc.example.com", "Cameron", "Mitchell", "Colonel",
+							"bUcdCORadqkbqHa1", "hashed", int64(RoleDefault), now, nil, nil, nil,
+						},
+					},
+				},
+				{
+					columns: []string{"COUNT(id)"},
+					rows:    [][]driver.Value{{int64(2)}},
+				},
+			},
+			expectedCount:  2,
+			expectedLen:    2,
+			expectQueryHas: []string{"SELECT * FROM users WHERE deleted_at IS NULL LIMIT 25 OFFSET 0"},
+			expectQueryNot: []string{"ORDER BY", "LIKE"},
+			expectArgsLen:  0,
+		},
+		{
+			name: "Search, sorting, and pagination apply to query and count",
+			request: &api.Request{
+				Page:   2,
+				Limit:  10,
+				Search: "carter",
+				Sort:   "name",
+				Order:  "desc",
+			},
+			queryResps: []stubQueryResponse{
+				{
+					columns: userColumns,
+					rows: [][]driver.Value{
+						{
+							carterID.String(), "samantha.carter@sgc.example.com", "Samantha", "Carter", "Major",
+							"bUcdCORadqkbqHa1", "hashed", int64(RoleAdmin), now, now, now, nil,
+						},
+					},
+				},
+				{
+					columns: []string{"COUNT(id)"},
+					rows:    [][]driver.Value{{int64(11)}},
+				},
+			},
+			expectedCount: 11,
+			expectedLen:   1,
+			expectQueryHas: []string{
+				"deleted_at IS NULL",
+				"email LIKE ?",
+				"CONCAT(name, ' ', surname) LIKE ?",
+				"position LIKE ?",
+				"ORDER BY name desc",
+				"LIMIT 10 OFFSET 10",
+			},
+			expectArgsLen: 3,
+		},
+		{
+			name: "Disallowed sort column is ignored",
+			request: &api.Request{
+				Page:  1,
+				Limit: 25,
+				Sort:  "password",
+				Order: "asc",
+			},
+			queryResps: []stubQueryResponse{
+				{
+					columns: userColumns,
+					rows:    [][]driver.Value{},
+				},
+				{
+					columns: []string{"COUNT(id)"},
+					rows:    [][]driver.Value{{int64(0)}},
+				},
+			},
+			expectedCount:  0,
+			expectedLen:    0,
+			expectQueryHas: []string{"deleted_at IS NULL"},
+			expectQueryNot: []string{"ORDER BY"},
+			expectArgsLen:  0,
+		},
+		{
+			name: "Returns error when select query fails",
+			request: &api.Request{
+				Page:  1,
+				Limit: 25,
+				Order: "asc",
+			},
+			queryResps: []stubQueryResponse{
+				{err: errors.New("select failure")},
+			},
+			expectErr: true,
+		},
+		{
+			name: "Returns error when count query fails",
+			request: &api.Request{
+				Page:  1,
+				Limit: 25,
+				Order: "asc",
+			},
+			queryResps: []stubQueryResponse{
+				{columns: userColumns, rows: [][]driver.Value{}},
+				{err: errors.New("count failure")},
+			},
+			expectErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			conn := &stubConn{queryResps: tt.queryResps}
+			db := sqlx.NewDb(sql.OpenDB(&stubConnector{conn: conn}), "mysql")
+			t.Cleanup(func() { _ = db.Close() })
+
+			repo := CreateUser(db)
+			entities, count, err := repo.FindMany(tt.request)
+
+			if tt.expectErr {
+				require.Error(t, err)
+				assert.Nil(t, entities)
+				assert.Equal(t, 0, count)
+				return
+			}
+
+			require.NoError(t, err)
+			require.NotNil(t, entities)
+			assert.Equal(t, tt.expectedCount, count)
+			assert.Len(t, *entities, tt.expectedLen)
+			require.Len(t, conn.queries, 2)
+
+			for _, substr := range tt.expectQueryHas {
+				assert.Contains(t, conn.queries[0], substr)
+			}
+			for _, substr := range tt.expectQueryNot {
+				assert.NotContains(t, conn.queries[0], substr)
+			}
+			assert.Len(t, conn.queryArgs[0], tt.expectArgsLen)
+			assert.Contains(t, conn.queries[1], "SELECT COUNT(id) FROM users")
+			assert.NotContains(t, conn.queries[1], "ORDER BY")
+		})
 	}
 }

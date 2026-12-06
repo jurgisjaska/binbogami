@@ -63,8 +63,8 @@ func (m *mockUserRepository) FindByEmail(e string) (*user.User, error) {
 func (m *mockUserRepository) FindActive(id uuid.UUID) (*user.User, error) {
 	return nil, nil
 }
-func (m *mockUserRepository) FindMany(filter string) (*user.Users, error) {
-	return nil, nil
+func (m *mockUserRepository) FindMany(request *api.Request) (*user.Users, int, error) {
+	return nil, 0, nil
 }
 func (m *mockUserRepository) UpdatePassword(u *user.User) error {
 	if m.failOnUpdatePassword {
