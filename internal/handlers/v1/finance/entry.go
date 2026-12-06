@@ -175,12 +175,14 @@ func (h *Entry) update(c *echo.Context) error {
 		}
 	}
 
-	if _, err := h.categoryRepository.Find(request.CategoryId); err != nil {
+	categoryEntity, err := h.categoryRepository.Find(request.CategoryId)
+	if err != nil {
 		h.auditlog.Warn("entry update error: category not found", "error", err.Error(), "entry_id", id, "category_id", request.CategoryId)
 		return c.JSON(http.StatusUnprocessableEntity, api.Error("category not found"))
 	}
 
-	if _, err := h.locationRepository.Find(request.LocationId); err != nil {
+	locationEntity, err := h.locationRepository.Find(request.LocationId)
+	if err != nil {
 		h.auditlog.Warn("entry update error: location not found", "error", err.Error(), "entry_id", id, "location_id", request.LocationId)
 		return c.JSON(http.StatusUnprocessableEntity, api.Error("location not found"))
 	}
@@ -189,7 +191,24 @@ func (h *Entry) update(c *echo.Context) error {
 	entity.Description = request.Description
 	entity.BookId = request.BookId
 	entity.CategoryId = request.CategoryId
+	entity.Category = &category.Category{
+		Id:          categoryEntity.Id,
+		Name:        categoryEntity.Name,
+		Description: categoryEntity.Description,
+		Color:       categoryEntity.Color,
+		Icon:        categoryEntity.Icon,
+		CreatedAt:   categoryEntity.CreatedAt,
+		UpdatedAt:   categoryEntity.UpdatedAt,
+	}
 	entity.LocationId = request.LocationId
+	entity.Location = &location.Location{
+		Id:          locationEntity.Id,
+		Name:        locationEntity.Name,
+		Description: locationEntity.Description,
+		Address:     locationEntity.Address,
+		CreatedAt:   locationEntity.CreatedAt,
+		UpdatedAt:   locationEntity.UpdatedAt,
+	}
 	entity.UpdatedAt = new(time.Now())
 
 	if err := h.repository.Update(entity); err != nil {

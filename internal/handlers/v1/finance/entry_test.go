@@ -14,7 +14,9 @@ import (
 	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/jurgisjaska/binbogami/internal/api/models"
 	"github.com/jurgisjaska/binbogami/internal/database"
+	"github.com/jurgisjaska/binbogami/internal/database/category"
 	"github.com/jurgisjaska/binbogami/internal/database/entry"
+	"github.com/jurgisjaska/binbogami/internal/database/location"
 	"github.com/jurgisjaska/binbogami/internal/database/user"
 	v1 "github.com/jurgisjaska/binbogami/internal/handlers/v1"
 	"github.com/labstack/echo/v5"
@@ -119,7 +121,17 @@ func (m *mockEntryRepository) Create(e *models.Entry) (*entry.Entry, error) {
 		Description: e.Description,
 		BookId:      e.BookId,
 		CategoryId:  e.CategoryId,
-		LocationId:  e.LocationId,
+		Category: &category.Category{
+			Id:        e.CategoryId,
+			Name:      "Mission Supplies",
+			CreatedAt: time.Now(),
+		},
+		LocationId: e.LocationId,
+		Location: &location.Location{
+			Id:        e.LocationId,
+			Name:      "Cheyenne Mountain Complex",
+			CreatedAt: time.Now(),
+		},
 		CreatedByID: e.CreatedBy,
 		CreatedBy:   createdBy,
 		CreatedAt:   time.Now(),
@@ -183,6 +195,27 @@ func createEntryTestFixtures() map[uuid.UUID]*entry.Entry {
 		CreatedAt: now,
 	}
 
+	cat1 := &category.Category{
+		Id:        cat1ID,
+		Name:      "Artifact Research",
+		CreatedAt: now,
+	}
+	cat2 := &category.Category{
+		Id:        cat2ID,
+		Name:      "Mess Hall Provisions",
+		CreatedAt: now,
+	}
+	loc1 := &location.Location{
+		Id:        loc1ID,
+		Name:      "Gate Room (Sub-Level 28)",
+		CreatedAt: now,
+	}
+	loc2 := &location.Location{
+		Id:        loc2ID,
+		Name:      "Beta Site",
+		CreatedAt: now,
+	}
+
 	desc1 := "P90 5.7x28mm ammunition crates (5000 rounds)"
 	desc2 := "C4 plastic explosives block for off-world gate destruction"
 	descDeleted := "SGC Infirmary emergency trauma surgical kits"
@@ -198,7 +231,9 @@ func createEntryTestFixtures() map[uuid.UUID]*entry.Entry {
 			Description: &desc1,
 			BookId:      bookID,
 			CategoryId:  cat1ID,
+			Category:    cat1,
 			LocationId:  loc1ID,
+			Location:    loc1,
 			CreatedByID: &carterID,
 			CreatedBy:   carter,
 			CreatedAt:   now,
@@ -209,7 +244,9 @@ func createEntryTestFixtures() map[uuid.UUID]*entry.Entry {
 			Description: &desc2,
 			BookId:      bookID,
 			CategoryId:  cat2ID,
+			Category:    cat2,
 			LocationId:  loc2ID,
+			Location:    loc2,
 			CreatedByID: &tealcID,
 			CreatedBy:   tealc,
 			CreatedAt:   now,
@@ -220,7 +257,9 @@ func createEntryTestFixtures() map[uuid.UUID]*entry.Entry {
 			Description: &descDeleted,
 			BookId:      bookID,
 			CategoryId:  cat1ID,
+			Category:    cat1,
 			LocationId:  loc1ID,
+			Location:    loc1,
 			CreatedByID: &carterID,
 			CreatedBy:   carter,
 			CreatedAt:   now,
@@ -292,7 +331,7 @@ func TestEntryIndex(t *testing.T) {
 			targetURL:      "/v1/entries",
 			mockRepo:       &mockEntryRepository{entries: createEntryTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"P90 5.7x28mm ammunition crates", "C4 plastic explosives block", `"created_by":{"id":`, "samantha.carter@sgc.example.com", "tealc.of.chulak@sgc.example.com"},
+			expectInBody:   []string{"P90 5.7x28mm ammunition crates", "C4 plastic explosives block", `"category":{"id":`, "Artifact Research", `"location":{"id":`, "Gate Room (Sub-Level 28)", `"created_by":{"id":`, "samantha.carter@sgc.example.com", "tealc.of.chulak@sgc.example.com"},
 		},
 		{
 			name:           "Database error on FindMany",
@@ -341,7 +380,7 @@ func TestEntryShow(t *testing.T) {
 			targetURL:      "/v1/entries/10000000-0000-4000-8000-000000000001",
 			mockRepo:       &mockEntryRepository{entries: createEntryTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"10000000-0000-4000-8000-000000000001", "P90 5.7x28mm ammunition crates", `"created_by":{"id":`, "samantha.carter@sgc.example.com"},
+			expectInBody:   []string{"10000000-0000-4000-8000-000000000001", "P90 5.7x28mm ammunition crates", `"category":{"id":`, "Artifact Research", `"location":{"id":`, "Gate Room (Sub-Level 28)", `"created_by":{"id":`, "samantha.carter@sgc.example.com"},
 		},
 		{
 			name:           "Show non-existent entry UUID",
@@ -434,10 +473,14 @@ func TestEntryCreate(t *testing.T) {
 			mockCatRepo:    &mockCategoryRepository{categories: createCategoryTestFixtures()},
 			mockLocRepo:    &mockLocationRepository{locations: createLocationTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"Naquadah generator Mark II refit", "4143.56", openBookID, activeCatID, activeLocID, `"created_by":{"id":"` + carterID.String() + `"`, "samantha.carter@sgc.example.com"},
+			expectInBody:   []string{"Naquadah generator Mark II refit", "4143.56", openBookID, `"category":{"id":"` + activeCatID + `"`, `"location":{"id":"` + activeLocID + `"`, `"created_by":{"id":"` + carterID.String() + `"`, "samantha.carter@sgc.example.com"},
 			verifyCreated: func(t *testing.T, repo *mockEntryRepository) {
 				require.NotNil(t, repo.lastCreated)
 				assert.Equal(t, 4143.56, repo.lastCreated.Amount)
+				require.NotNil(t, repo.lastCreated.Category)
+				assert.Equal(t, uuid.MustParse(activeCatID), repo.lastCreated.Category.Id)
+				require.NotNil(t, repo.lastCreated.Location)
+				assert.Equal(t, uuid.MustParse(activeLocID), repo.lastCreated.Location.Id)
 				require.NotNil(t, repo.lastCreated.CreatedByID)
 				assert.Equal(t, carterID, *repo.lastCreated.CreatedByID)
 				require.NotNil(t, repo.lastCreated.CreatedBy)
@@ -720,12 +763,18 @@ func TestEntryUpdate(t *testing.T) {
 			mockCatRepo:    &mockCategoryRepository{categories: createCategoryTestFixtures()},
 			mockLocRepo:    &mockLocationRepository{locations: createLocationTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{entry1ID, "10250.75", "Updated P90 ammunition order", activeCatID, activeLocID, `"created_by":{"id":`, "samantha.carter@sgc.example.com"},
+			expectInBody:   []string{entry1ID, "10250.75", "Updated P90 ammunition order", `"category":{"id":"` + activeCatID + `"`, "Mission Supplies", `"location":{"id":"` + activeLocID + `"`, "Cheyenne Mountain Complex", `"created_by":{"id":`, "samantha.carter@sgc.example.com"},
 			verifyUpdated: func(t *testing.T, repo *mockEntryRepository) {
 				require.NotNil(t, repo.lastUpdated)
 				assert.Equal(t, 10250.75, repo.lastUpdated.Amount)
 				assert.Equal(t, uuid.MustParse(activeCatID), repo.lastUpdated.CategoryId)
+				require.NotNil(t, repo.lastUpdated.Category)
+				assert.Equal(t, "Mission Supplies", repo.lastUpdated.Category.Name)
+				assert.Nil(t, repo.lastUpdated.Category.CreatedBy)
 				assert.Equal(t, uuid.MustParse(activeLocID), repo.lastUpdated.LocationId)
+				require.NotNil(t, repo.lastUpdated.Location)
+				assert.Equal(t, "Cheyenne Mountain Complex", repo.lastUpdated.Location.Name)
+				assert.Nil(t, repo.lastUpdated.Location.CreatedBy)
 				assert.NotNil(t, repo.lastUpdated.UpdatedAt)
 			},
 		},

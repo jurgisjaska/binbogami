@@ -199,6 +199,19 @@ func TestCategoryStruct(t *testing.T) {
 	}
 }
 
+func TestSelectColumns(t *testing.T) {
+	columns := SelectColumns("c", "category")
+	assert.Equal(t, []string{
+		"c.id AS `category.id`",
+		"c.name AS `category.name`",
+		"c.description AS `category.description`",
+		"c.color AS `category.color`",
+		"c.icon AS `category.icon`",
+		"c.created_at AS `category.created_at`",
+		"c.updated_at AS `category.updated_at`",
+	}, columns)
+}
+
 func TestSortable(t *testing.T) {
 	expectedFields := []string{"name", "description", "created_at"}
 	for _, field := range expectedFields {

@@ -11,6 +11,8 @@ import (
 	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/jurgisjaska/binbogami/internal/api/models"
 	"github.com/jurgisjaska/binbogami/internal/database"
+	"github.com/jurgisjaska/binbogami/internal/database/category"
+	"github.com/jurgisjaska/binbogami/internal/database/location"
 	"github.com/jurgisjaska/binbogami/internal/database/user"
 )
 
@@ -30,11 +32,13 @@ type (
 		Amount      float64   `db:"amount" json:"amount"`
 		Description *string   `db:"description" json:"description"`
 
-		BookId      uuid.UUID  `db:"book_id" json:"book_id"`
-		CategoryId  uuid.UUID  `db:"category_id" json:"category_id"`
-		LocationId  uuid.UUID  `db:"location_id" json:"location_id"`
-		CreatedByID *uuid.UUID `db:"created_by" json:"-"`
-		CreatedBy   *user.User `db:"created_by_user" json:"created_by"`
+		BookId      uuid.UUID          `db:"book_id" json:"book_id"`
+		CategoryId  uuid.UUID          `db:"category_id" json:"-"`
+		Category    *category.Category `db:"category" json:"category"`
+		LocationId  uuid.UUID          `db:"location_id" json:"-"`
+		Location    *location.Location `db:"location" json:"location"`
+		CreatedByID *uuid.UUID         `db:"created_by" json:"-"`
+		CreatedBy   *user.User         `db:"created_by_user" json:"created_by"`
 
 		CreatedAt time.Time  `db:"created_at" json:"created_at"`
 		UpdatedAt *time.Time `db:"updated_at" json:"updated_at"`
@@ -55,7 +59,11 @@ var sortable = map[string]bool{
 }
 
 func selectColumns() []string {
-	return append([]string{"e.*"}, user.SelectColumns("u", "created_by_user")...)
+	cols := []string{"e.*"}
+	cols = append(cols, category.SelectColumns("c", "category")...)
+	cols = append(cols, location.SelectColumns("l", "location")...)
+	cols = append(cols, user.SelectColumns("u", "created_by_user")...)
+	return cols
 }
 
 func selectClause() string {
@@ -68,6 +76,8 @@ func (r *Repository) Find(id uuid.UUID) (*Entry, error) {
 	query := fmt.Sprintf(`
 		SELECT %s
 		FROM entries AS e
+		JOIN categories AS c ON c.id = e.category_id
+		JOIN locations AS l ON l.id = e.location_id
 		JOIN users AS u ON u.id = e.created_by
 		WHERE e.id = ? AND e.deleted_at IS NULL
 	`, selectClause())
@@ -84,6 +94,8 @@ func (r *Repository) FindMany(request *api.Request, filter *database.Filter) (*E
 	entries := &Entries{}
 	base := squirrel.Select(selectColumns()...).
 		From("entries AS e").
+		Join("categories AS c ON c.id = e.category_id").
+		Join("locations AS l ON l.id = e.location_id").
 		Join("users AS u ON u.id = e.created_by").
 		Where("e.deleted_at IS NULL")
 
