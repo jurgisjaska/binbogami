@@ -127,17 +127,17 @@ func TestLokiHandleUnreachable(t *testing.T) {
 	})
 
 	var fallback bytes.Buffer
-	logger := slog.New(createTestLoki(transport, &fallback).WithGroup(GroupRequest))
+	logger := slog.New(createTestLoki(transport, &fallback).WithGroup(GroupAudit))
 
-	record := slog.NewRecord(time.Now(), slog.LevelError, "http request", 0)
+	record := slog.NewRecord(time.Now(), slog.LevelError, "entry create error: failed to create entry", 0)
 	record.AddAttrs(slog.Int("status", http.StatusInternalServerError))
 	err := logger.Handler().Handle(t.Context(), record)
 
 	require.Error(t, err)
 	assert.Contains(t, fallback.String(), "loki push failed")
 	assert.Contains(t, fallback.String(), "level=ERROR")
-	assert.Contains(t, fallback.String(), "group=request")
-	assert.Contains(t, fallback.String(), "http request")
+	assert.Contains(t, fallback.String(), "group=audit")
+	assert.Contains(t, fallback.String(), "entry create error: failed to create entry")
 }
 
 func TestLokiHandleNilFallback(t *testing.T) {

@@ -45,12 +45,8 @@ func main() {
 	}
 	defer func() { _ = database.Close() }()
 
-	requestlog := slog.New(audithandler.CreateLoki(config.Loki))
-	requestlog = requestlog.With("service", "user").WithGroup(audithandler.GroupRequest)
-
 	e := echo.New()
-	e.Logger = requestlog
-	e.Use(api.RequestLogger(requestlog))
+	e.Use(middleware.RequestLogger())
 	e.Use(middleware.RateLimiter(middleware.NewRateLimiterMemoryStore(20)))
 	e.HTTPErrorHandler = api.CustomHTTPErrorHandler
 	e.Validator = &api.Validator{Validator: validator.New()}

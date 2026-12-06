@@ -17,9 +17,8 @@ import (
 )
 
 const (
-	GroupSystem  string = "system"
-	GroupAudit   string = "audit"
-	GroupRequest string = "request"
+	GroupSystem string = "system"
+	GroupAudit  string = "audit"
 
 	// maxErrorBody limits how much of a rejected Loki push response is reported.
 	maxErrorBody int64 = 512
