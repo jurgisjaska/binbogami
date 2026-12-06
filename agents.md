@@ -46,7 +46,7 @@
   - `make up` / `make down`: Start / stop Docker containers (`mariadb`, `redis`, `loki`, `grafana`, `mailpit`, `seaweedfs`).
   - `make setup`: Initialize local setup (creates `.env`, installs dependencies, sets up `/etc/hosts` and Docker network).
   - `make schema`: Apply database schema from `database/schema.sql`.
-  - `make fixtures`: Load test fixtures from `database/fixtures.sql`.
+  - `make fixtures`: Load test fixtures from `database/fixtures.sql` (all fixture users share the password `foobar123`).
 
 ## Git, Branching & Commits
 - **Branching**:

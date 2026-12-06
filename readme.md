@@ -89,6 +89,8 @@ make schema
 make fixtures
 ```
 
+All users seeded by `database/fixtures.sql` share the password `foobar123`.
+
 ### Build and Run
 
 #### Running Services Locally
