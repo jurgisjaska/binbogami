@@ -48,6 +48,20 @@ func (m *mockEntryRepository) FindMany(request *api.Request, filter *database.Fi
 	return &res, len(res), nil
 }
 
+func (m *mockEntryRepository) FindManyByBook(id uuid.UUID, request *api.Request) (*entry.Entries, int, error) {
+	if m.failOnFindMany {
+		return nil, 0, errors.New("database error finding entries")
+	}
+	var res entry.Entries
+	for _, e := range m.entries {
+		if e.DeletedAt != nil || e.BookId != id {
+			continue
+		}
+		res = append(res, *e)
+	}
+	return &res, len(res), nil
+}
+
 func (m *mockEntryRepository) FindManyByCategory(id uuid.UUID, request *api.Request) (*entry.Entries, int, error) {
 	return nil, 0, nil
 }

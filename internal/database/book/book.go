@@ -2,6 +2,7 @@ package book
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Masterminds/squirrel"
@@ -9,6 +10,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/jurgisjaska/binbogami/internal/api/models"
+	"github.com/jurgisjaska/binbogami/internal/database/user"
 )
 
 const (
@@ -20,20 +22,19 @@ const (
 type (
 	BookRepository interface {
 		Find(id uuid.UUID) (*Book, error)
+		FindByName(name string) (*Book, error)
 		FindMany(request *api.Request, status string) (*Books, int, error)
-		FindManyByName(req *api.Request, status string, search string) (*Books, int, error)
-		Create(book *Book) error
-		Update(book *Book) error
-		AddObject(book *Book, model models.BookObject) (any, error)
+		Create(b *models.Book) (*Book, error)
+		Update(b *Book) error
 	}
 
 	Book struct {
-		Id          uuid.UUID `json:"id"`
-		Name        string    `json:"name"`
-		Description *string   `json:"description"`
+		Id          uuid.UUID `db:"id" json:"id"`
+		Name        string    `db:"name" json:"name"`
+		Description *string   `db:"description" json:"description"`
 
-		CreatedBy uuid.UUID `db:"created_by" json:"created_by"`
-		Author    *string   `db:"-" json:"author"`
+		CreatedByID *uuid.UUID `db:"created_by" json:"-"`
+		CreatedBy   *user.User `db:"created_by_user" json:"created_by"`
 
 		CreatedAt time.Time  `db:"created_at" json:"created_at"`
 		UpdatedAt *time.Time `db:"updated_at" json:"updated_at"`
@@ -55,23 +56,66 @@ var sortable = map[string]bool{
 	"closed_at":   true,
 }
 
+func selectColumns() []string {
+	return append([]string{"b.*"}, user.SelectColumns("u", "created_by_user")...)
+}
+
+func selectClause() string {
+	return strings.Join(selectColumns(), ", ")
+}
+
+// Find retrieves a Book from the repository by its ID.
 func (r *Repository) Find(id uuid.UUID) (*Book, error) {
-	book := &Book{}
-	err := r.database.Get(book, "SELECT * FROM books WHERE id = ? AND deleted_at IS NULL", id)
+	b := &Book{}
+	query := fmt.Sprintf(`
+		SELECT %s
+		FROM books AS b
+		JOIN users AS u ON u.id = b.created_by
+		WHERE b.id = ? AND b.deleted_at IS NULL
+	`, selectClause())
+
+	err := r.database.Get(b, query, id)
 	if err != nil {
 		return nil, err
 	}
 
-	return book, nil
+	return b, nil
+}
+
+// FindByName retrieves a book by its name, including soft-deleted rows,
+// matching the unique index on books.name.
+func (r *Repository) FindByName(name string) (*Book, error) {
+	b := &Book{}
+	query := fmt.Sprintf(`
+		SELECT %s
+		FROM books AS b
+		JOIN users AS u ON u.id = b.created_by
+		WHERE b.name = ?
+	`, selectClause())
+
+	err := r.database.Get(b, query, name)
+	if err != nil {
+		return nil, err
+	}
+
+	return b, nil
 }
 
 // FindMany retrieves a list of books from the database based on the provided request and status.
 func (r *Repository) FindMany(request *api.Request, status string) (*Books, int, error) {
 	books := &Books{}
-	q := squirrel.Select("b.*").From("books AS b").Where("b.deleted_at IS NULL " + r.statusQuery(status))
+	base := squirrel.Select(selectColumns()...).
+		From("books AS b").
+		Join("users AS u ON u.id = b.created_by").
+		Where("b.deleted_at IS NULL " + r.statusQuery(status))
 
+	if request.Search != "" {
+		base = base.Where(squirrel.Like{"b.name": fmt.Sprintf("%%%s%%", request.Search)})
+	}
+
+	q := base
 	if request.Sort != "" && sortable[request.Sort] {
-		q = q.OrderBy(fmt.Sprintf("%s %s", request.Sort, request.Order))
+		q = q.OrderBy(fmt.Sprintf("b.%s %s", request.Sort, request.Order))
 	}
 
 	query, args, err := q.Limit(uint64(request.Limit)).Offset(uint64(request.Offset())).ToSql()
@@ -84,41 +128,7 @@ func (r *Repository) FindMany(request *api.Request, status string) (*Books, int,
 		return nil, 0, err
 	}
 
-	query, args, err = q.RemoveColumns().Columns("COUNT(b.id)").ToSql()
-	if err != nil {
-		return nil, 0, err
-	}
-
-	var count int
-	err = r.database.Get(&count, query, args...)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	return books, count, nil
-}
-
-func (r *Repository) FindManyByName(req *api.Request, status string, search string) (*Books, int, error) {
-	books := &Books{}
-	q := squirrel.Select("b.*").From("books AS b").
-		Where(squirrel.Like{"b.name": fmt.Sprintf("%%%s%%", search)}).
-		Where("b.deleted_at IS NULL " + r.statusQuery(status))
-
-	if req.Sort != "" && sortable[req.Sort] {
-		q = q.OrderBy(fmt.Sprintf("%s %s", req.Sort, req.Order))
-	}
-
-	query, args, err := q.Limit(uint64(req.Limit)).Offset(uint64(req.Offset())).ToSql()
-	if err != nil {
-		return nil, 0, err
-	}
-
-	err = r.database.Select(books, query, args...)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	query, args, err = q.RemoveColumns().Columns("COUNT(b.id)").ToSql()
+	query, args, err = base.RemoveColumns().Columns("COUNT(b.id)").ToSql()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -145,28 +155,43 @@ func (r *Repository) statusQuery(s string) string {
 	}
 }
 
-func (r *Repository) Create(book *Book) error {
-	_, err := r.database.NamedExec(`
+func (r *Repository) Create(b *models.Book) (*Book, error) {
+	id, err := uuid.NewUUID()
+	if err != nil {
+		return nil, err
+	}
+
+	book := &Book{
+		Id:          id,
+		Name:        b.Name,
+		Description: b.Description,
+		CreatedByID: b.CreatedBy,
+		CreatedAt:   time.Now(),
+	}
+
+	_, err = r.database.NamedExec(`
 		INSERT INTO books (id, name, description, created_by, created_at)
 		VALUES (:id, :name, :description, :created_by, :created_at)
 	`, book)
 
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	return nil
+	return r.Find(id)
 }
 
+// Update persists changes to an existing book in the database.
 func (r *Repository) Update(book *Book) error {
 	_, err := r.database.NamedExec(`
 		UPDATE books
-		SET 
-		    name = :name, 
-		    description = :description,
+		SET
+			name = :name,
+			description = :description,
+			updated_at = :updated_at,
 			closed_at = :closed_at,
 			deleted_at = :deleted_at
-		WHERE id = :id
+		WHERE id = :id AND deleted_at IS NULL
 	`, book)
 
 	if err != nil {
@@ -176,22 +201,7 @@ func (r *Repository) Update(book *Book) error {
 	return nil
 }
 
-func (r *Repository) AddObject(book *Book, m models.BookObject) (any, error) {
-	e := buildObject(book, m)
-	query := fmt.Sprintf(`
-		INSERT INTO %s (id, book_id, %s, created_by, created_at)
-		VALUES (NULL, :book_id, :%s, :created_by, :created_at)
-	`, e.table(), e.field(), e.field())
-
-	_, err := r.database.NamedExec(query, e)
-
-	if err != nil {
-		return nil, err
-	}
-
-	return e, nil
-}
-
+// CreateBook creates a new instance of Repository with the specified database connection.
 func CreateBook(d *sqlx.DB) *Repository {
 	return &Repository{database: d}
 }

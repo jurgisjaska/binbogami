@@ -29,7 +29,6 @@ func (h *Category) initialize() *Category {
 	h.entryRepository = entry.CreateEntry(h.database)
 
 	h.echo.GET("/categories", h.index)
-	// stats: this month + change from last month / monthly graph for a year
 	h.echo.GET("/categories/:id", h.show)
 
 	h.echo.POST("/categories", h.create)
