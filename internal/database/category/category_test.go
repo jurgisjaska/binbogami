@@ -104,8 +104,6 @@ var categoryUserColumns = []string{
 	"created_by_user.role",
 	"created_by_user.created_at",
 	"created_by_user.updated_at",
-	"created_by_user.confirmed_at",
-	"created_by_user.deleted_at",
 }
 
 func TestCategoryStruct(t *testing.T) {
@@ -117,16 +115,15 @@ func TestCategoryStruct(t *testing.T) {
 	icon := "boxes-stacked"
 	position := "Colonel"
 	creator := &user.User{
-		Id:          jackID,
-		Email:       "jack.oneil@sgc.example.com",
-		Name:        "Jack",
-		Surname:     "O'Neill",
-		Position:    &position,
-		Salt:        "secret-salt",
-		Password:    "secret-password",
-		Role:        user.RoleOwner,
-		CreatedAt:   now,
-		ConfirmedAt: &now,
+		Id:        jackID,
+		Email:     "jack.oneil@sgc.example.com",
+		Name:      "Jack",
+		Surname:   "O'Neill",
+		Position:  &position,
+		Salt:      "secret-salt",
+		Password:  "secret-password",
+		Role:      user.RoleOwner,
+		CreatedAt: now,
 	}
 
 	tests := []struct {
@@ -196,6 +193,8 @@ func TestCategoryStruct(t *testing.T) {
 			assert.Equal(t, "Colonel", createdByObj["position"])
 			assert.NotContains(t, createdByObj, "salt")
 			assert.NotContains(t, createdByObj, "password")
+			assert.NotContains(t, createdByObj, "confirmed_at")
+			assert.NotContains(t, createdByObj, "deleted_at")
 		})
 	}
 }
@@ -230,7 +229,7 @@ func TestRepositoryFind(t *testing.T) {
 						catID.String(), "Mission Supplies", "P90 ammo and C4", "#4CAF50", "boxes-stacked",
 						jackID.String(), now, nil, nil,
 						jackID.String(), "jack.oneil@sgc.example.com", "Jack", "O'Neill", "Colonel", int64(user.RoleOwner),
-						now, nil, now, nil,
+						now, nil,
 					},
 				},
 			},
@@ -274,7 +273,7 @@ func TestRepositoryFindByName(t *testing.T) {
 						catID.String(), "Artifact Research", nil, nil, nil,
 						danielID.String(), now, nil, nil,
 						danielID.String(), "daniel.jackson@sgc.example.com", "Daniel", "Jackson", nil, int64(user.RoleDefault),
-						now, nil, now, nil,
+						now, nil,
 					},
 				},
 			},
@@ -313,13 +312,13 @@ func TestRepositoryFindMany(t *testing.T) {
 						cat1ID.String(), "Mission Supplies", "P90 ammo", "#4CAF50", "boxes-stacked",
 						jackID.String(), now, nil, nil,
 						jackID.String(), "jack.oneil@sgc.example.com", "Jack", "O'Neill", "Colonel", int64(user.RoleOwner),
-						now, nil, now, nil,
+						now, nil,
 					},
 					{
 						cat2ID.String(), "Artifact Research", "Translation tools", "#2196F3", "microscope",
 						danielID.String(), now, nil, nil,
 						danielID.String(), "daniel.jackson@sgc.example.com", "Daniel", "Jackson", "Archaeologist", int64(user.RoleDefault),
-						now, nil, now, nil,
+						now, nil,
 					},
 				},
 			},
@@ -379,7 +378,7 @@ func TestRepositoryByBook(t *testing.T) {
 						catID.String(), "Naquadah Lab", nil, nil, nil,
 						carterID.String(), now, nil, nil,
 						carterID.String(), "samantha.carter@sgc.example.com", "Samantha", "Carter", "Major", int64(user.RoleAdmin),
-						now, nil, now, nil,
+						now, nil,
 					},
 				},
 			},
@@ -474,7 +473,7 @@ func TestRepositoryCreate(t *testing.T) {
 								hydratedID.String(), tt.model.Name, tt.expectDesc, tt.expectColor, tt.expectIcon,
 								jackID.String(), now, nil, nil,
 								jackID.String(), "jack.oneil@sgc.example.com", "Jack", "O'Neill", "Colonel", int64(user.RoleOwner),
-								now, nil, now, nil,
+								now, nil,
 							},
 						},
 						err: tt.findErr,

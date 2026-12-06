@@ -135,13 +135,13 @@ func TestSelectColumns(t *testing.T) {
 		"u.role AS `created_by_user.role`",
 		"u.created_at AS `created_by_user.created_at`",
 		"u.updated_at AS `created_by_user.updated_at`",
-		"u.confirmed_at AS `created_by_user.confirmed_at`",
-		"u.deleted_at AS `created_by_user.deleted_at`",
 	}
 
 	assert.Equal(t, expected, columns)
 	for _, col := range columns {
 		assert.NotContains(t, col, "salt")
 		assert.NotContains(t, col, "password")
+		assert.NotContains(t, col, "confirmed_at")
+		assert.NotContains(t, col, "deleted_at")
 	}
 }

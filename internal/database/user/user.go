@@ -28,8 +28,8 @@ type (
 		Role        int        `db:"role" json:"role"`
 		CreatedAt   time.Time  `db:"created_at" json:"created_at"`
 		UpdatedAt   *time.Time `db:"updated_at" json:"updated_at"`
-		ConfirmedAt *time.Time `db:"confirmed_at" json:"confirmed_at"`
-		DeletedAt   *time.Time `db:"deleted_at" json:"deleted_at"`
+		ConfirmedAt *time.Time `db:"confirmed_at" json:"confirmed_at,omitempty"`
+		DeletedAt   *time.Time `db:"deleted_at" json:"deleted_at,omitempty"`
 	}
 
 	Users []User
@@ -47,8 +47,6 @@ func SelectColumns(alias, prefix string) []string {
 		"role",
 		"created_at",
 		"updated_at",
-		"confirmed_at",
-		"deleted_at",
 	}
 
 	columns := make([]string, len(fields))

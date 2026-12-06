@@ -103,8 +103,6 @@ var locationUserColumns = []string{
 	"created_by_user.role",
 	"created_by_user.created_at",
 	"created_by_user.updated_at",
-	"created_by_user.confirmed_at",
-	"created_by_user.deleted_at",
 }
 
 func TestLocationStruct(t *testing.T) {
@@ -115,16 +113,15 @@ func TestLocationStruct(t *testing.T) {
 	addr := "1 Norad Rd, Colorado Springs, CO 80906, USA"
 	position := "Colonel"
 	creator := &user.User{
-		Id:          jackID,
-		Email:       "jack.oneil@sgc.example.com",
-		Name:        "Jack",
-		Surname:     "O'Neill",
-		Position:    &position,
-		Salt:        "secret-salt",
-		Password:    "secret-password",
-		Role:        user.RoleOwner,
-		CreatedAt:   now,
-		ConfirmedAt: &now,
+		Id:        jackID,
+		Email:     "jack.oneil@sgc.example.com",
+		Name:      "Jack",
+		Surname:   "O'Neill",
+		Position:  &position,
+		Salt:      "secret-salt",
+		Password:  "secret-password",
+		Role:      user.RoleOwner,
+		CreatedAt: now,
 	}
 
 	tests := []struct {
@@ -189,6 +186,8 @@ func TestLocationStruct(t *testing.T) {
 			assert.Equal(t, "Colonel", createdByObj["position"])
 			assert.NotContains(t, createdByObj, "salt")
 			assert.NotContains(t, createdByObj, "password")
+			assert.NotContains(t, createdByObj, "confirmed_at")
+			assert.NotContains(t, createdByObj, "deleted_at")
 		})
 	}
 }
@@ -223,7 +222,7 @@ func TestRepositoryFind(t *testing.T) {
 						locID.String(), "Cheyenne Mountain Complex", "SGC Headquarters Base", "1 Norad Rd, Colorado Springs, CO 80906, USA",
 						jackID.String(), now, nil, nil,
 						jackID.String(), "jack.oneil@sgc.example.com", "Jack", "O'Neill", "Colonel", int64(user.RoleOwner),
-						now, nil, now, nil,
+						now, nil,
 					},
 				},
 			},
@@ -267,7 +266,7 @@ func TestRepositoryFindByName(t *testing.T) {
 						locID.String(), "Gate Room (Sub-Level 28)", nil, nil,
 						carterID.String(), now, nil, nil,
 						carterID.String(), "samantha.carter@sgc.example.com", "Samantha", "Carter", nil, int64(user.RoleAdmin),
-						now, nil, now, nil,
+						now, nil,
 					},
 				},
 			},
@@ -306,13 +305,13 @@ func TestRepositoryFindMany(t *testing.T) {
 						loc1ID.String(), "Cheyenne Mountain Complex", "SGC Headquarters Base", "1 Norad Rd",
 						jackID.String(), now, nil, nil,
 						jackID.String(), "jack.oneil@sgc.example.com", "Jack", "O'Neill", "Colonel", int64(user.RoleOwner),
-						now, nil, now, nil,
+						now, nil,
 					},
 					{
 						loc2ID.String(), "Gate Room (Sub-Level 28)", "Stargate Operation Room", "Sub-Level 28",
 						carterID.String(), now, nil, nil,
 						carterID.String(), "samantha.carter@sgc.example.com", "Samantha", "Carter", "Major", int64(user.RoleAdmin),
-						now, nil, now, nil,
+						now, nil,
 					},
 				},
 			},
@@ -372,7 +371,7 @@ func TestRepositoryByBook(t *testing.T) {
 						locID.String(), "Chulak Outpost", nil, nil,
 						tealcID.String(), now, nil, nil,
 						tealcID.String(), "tealc.of.chulak@sgc.example.com", "Teal'c", "Chulak", "First Prime", int64(user.RoleDefault),
-						now, nil, now, nil,
+						now, nil,
 					},
 				},
 			},
@@ -462,7 +461,7 @@ func TestRepositoryCreate(t *testing.T) {
 								hydratedID.String(), tt.model.Name, tt.expectDesc, tt.expectAddr,
 								jackID.String(), now, nil, nil,
 								jackID.String(), "jack.oneil@sgc.example.com", "Jack", "O'Neill", "Colonel", int64(user.RoleOwner),
-								now, nil, now, nil,
+								now, nil,
 							},
 						},
 						err: tt.findErr,
