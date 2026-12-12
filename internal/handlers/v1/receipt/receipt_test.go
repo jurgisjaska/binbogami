@@ -901,6 +901,276 @@ func TestReceiptCreate(t *testing.T) {
 	}
 }
 
+func TestReceiptRetry(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	carterID := uuid.MustParse("1adcdaf6-b21c-11ee-9a7a-5ab75f0c1cab")
+	pendingID := uuid.MustParse("a0000000-0000-4000-8000-000000000009")
+	processingID := uuid.MustParse("a0000000-0000-4000-8000-00000000000a")
+	deletedID := uuid.MustParse("a0000000-0000-4000-8000-00000000000f")
+	failedOCRID := uuid.MustParse("a0000000-0000-4000-8000-000000000008")
+	failedAIID := uuid.MustParse("a0000000-0000-4000-8000-00000000000b")
+	doneID := uuid.MustParse("a0000000-0000-4000-8000-00000000000c")
+	missingID := uuid.MustParse("99999999-9999-4999-8999-999999999999")
+
+	fixturesWithStates := func() map[uuid.UUID]*receiptdb.Receipt {
+		fixtures := createReceiptTestFixtures()
+		carter := fixtures[pendingID].CreatedBy
+		createdAt := time.Date(2026, 2, 17, 19, 50, 0, 0, time.UTC)
+		processedAt := time.Date(2026, 2, 17, 19, 52, 0, 0, time.UTC)
+		ocrErr := "tesseract failed to read blurred scan from P3X-888 field terminal"
+		aiErr := "gemini rate limit exceeded"
+		rawData := "TOTAL 42.00"
+
+		fixtures[failedOCRID] = &receiptdb.Receipt{
+			ID:          failedOCRID,
+			FilePath:    "receipts/2026/02/gdo_battery_pack_receipt.jpg",
+			FileName:    "gdo_battery_pack_receipt.jpg",
+			MimeType:    "image/jpeg",
+			Processor:   receiptdb.ProcessorOCR,
+			Status:      receiptdb.StatusFailed,
+			Error:       &ocrErr,
+			ProcessedAt: &processedAt,
+			CreatedByID: carterID,
+			CreatedBy:   carter,
+			CreatedAt:   createdAt,
+		}
+		fixtures[failedAIID] = &receiptdb.Receipt{
+			ID:          failedAIID,
+			FilePath:    "receipts/2026/02/naquadah_invoice.pdf",
+			FileName:    "naquadah_invoice.pdf",
+			MimeType:    "application/pdf",
+			Processor:   receiptdb.ProcessorAI,
+			Status:      receiptdb.StatusFailed,
+			Error:       &aiErr,
+			ProcessedAt: &processedAt,
+			CreatedByID: carterID,
+			CreatedBy:   carter,
+			CreatedAt:   createdAt,
+		}
+		fixtures[doneID] = &receiptdb.Receipt{
+			ID:          doneID,
+			FilePath:    "receipts/2026/02/completed_requisition.png",
+			FileName:    "completed_requisition.png",
+			MimeType:    "image/png",
+			Processor:   receiptdb.ProcessorOCR,
+			RawData:     &rawData,
+			Status:      receiptdb.StatusDone,
+			ProcessedAt: &processedAt,
+			CreatedByID: carterID,
+			CreatedBy:   carter,
+			CreatedAt:   createdAt,
+		}
+		return fixtures
+	}
+
+	tests := []struct {
+		name           string
+		targetURL      string
+		mockRepo       *mockReceiptRepository
+		mockQueue      *mockEnqueuer
+		nilQueue       bool
+		expectedStatus int
+		expectInBody   []string
+		verify         func(t *testing.T, repo *mockReceiptRepository, store *mockStorage, q *mockEnqueuer)
+	}{
+		{
+			name:           "Retries failed OCR receipt keeping uploaded data intact",
+			targetURL:      "/v1/receipts/" + failedOCRID.String() + "/retry",
+			mockRepo:       &mockReceiptRepository{receipts: fixturesWithStates()},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusOK,
+			expectInBody: []string{
+				failedOCRID.String(),
+				"gdo_battery_pack_receipt.jpg",
+				`"file_path":"receipts/2026/02/gdo_battery_pack_receipt.jpg"`,
+				`"mime_type":"image/jpeg"`,
+				`"processor":"ocr"`,
+				`"status":3`,
+			},
+			verify: func(t *testing.T, repo *mockReceiptRepository, store *mockStorage, q *mockEnqueuer) {
+				assert.Nil(t, repo.lastUpdated)
+				assert.Empty(t, store.lastUploadKey)
+				assert.Empty(t, store.deletedKeys)
+				assert.Equal(t, 1, q.enqueueCalls)
+				assert.Equal(t, 1, q.ocrCalls)
+				assert.Equal(t, 0, q.aiCalls)
+				assert.Equal(t, failedOCRID, q.lastReceiptID)
+			},
+		},
+		{
+			name:           "Retries failed AI receipt with existing AI processor",
+			targetURL:      "/v1/receipts/" + failedAIID.String() + "/retry",
+			mockRepo:       &mockReceiptRepository{receipts: fixturesWithStates()},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusOK,
+			expectInBody: []string{
+				failedAIID.String(),
+				`"processor":"ai"`,
+			},
+			verify: func(t *testing.T, repo *mockReceiptRepository, _ *mockStorage, q *mockEnqueuer) {
+				assert.Nil(t, repo.lastUpdated)
+				assert.Equal(t, 1, q.enqueueCalls)
+				assert.Equal(t, 0, q.ocrCalls)
+				assert.Equal(t, 1, q.aiCalls)
+				assert.Equal(t, failedAIID, q.lastReceiptID)
+			},
+		},
+		{
+			name:           "Retries failed OCR receipt with AI processor query override",
+			targetURL:      "/v1/receipts/" + failedOCRID.String() + "/retry?processor=AI",
+			mockRepo:       &mockReceiptRepository{receipts: fixturesWithStates()},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusOK,
+			expectInBody: []string{
+				failedOCRID.String(),
+				"gdo_battery_pack_receipt.jpg",
+			},
+			verify: func(t *testing.T, repo *mockReceiptRepository, _ *mockStorage, q *mockEnqueuer) {
+				assert.Nil(t, repo.lastUpdated)
+				assert.Equal(t, 1, q.enqueueCalls)
+				assert.Equal(t, 0, q.ocrCalls)
+				assert.Equal(t, 1, q.aiCalls)
+				assert.Equal(t, failedOCRID, q.lastReceiptID)
+			},
+		},
+		{
+			name:           "Invalid UUID returns 400",
+			targetURL:      "/v1/receipts/not-a-uuid/retry",
+			mockRepo:       &mockReceiptRepository{receipts: fixturesWithStates()},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusBadRequest,
+			expectInBody:   []string{"incorrect receipt"},
+			verify: func(t *testing.T, repo *mockReceiptRepository, _ *mockStorage, q *mockEnqueuer) {
+				assert.Nil(t, repo.lastUpdated)
+				assert.Equal(t, 0, q.enqueueCalls)
+			},
+		},
+		{
+			name:           "Missing receipt returns 404",
+			targetURL:      "/v1/receipts/" + missingID.String() + "/retry",
+			mockRepo:       &mockReceiptRepository{receipts: fixturesWithStates()},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusNotFound,
+			expectInBody:   []string{"receipt not found"},
+			verify: func(t *testing.T, _ *mockReceiptRepository, _ *mockStorage, q *mockEnqueuer) {
+				assert.Equal(t, 0, q.enqueueCalls)
+			},
+		},
+		{
+			name:           "Soft-deleted receipt returns 404",
+			targetURL:      "/v1/receipts/" + deletedID.String() + "/retry",
+			mockRepo:       &mockReceiptRepository{receipts: fixturesWithStates()},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusNotFound,
+			expectInBody:   []string{"receipt not found"},
+			verify: func(t *testing.T, _ *mockReceiptRepository, _ *mockStorage, q *mockEnqueuer) {
+				assert.Equal(t, 0, q.enqueueCalls)
+			},
+		},
+		{
+			name:           "Pending receipt cannot be retried",
+			targetURL:      "/v1/receipts/" + pendingID.String() + "/retry",
+			mockRepo:       &mockReceiptRepository{receipts: fixturesWithStates()},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectInBody:   []string{"only failed receipts can be retried"},
+			verify: func(t *testing.T, repo *mockReceiptRepository, _ *mockStorage, q *mockEnqueuer) {
+				assert.Nil(t, repo.lastUpdated)
+				assert.Equal(t, 0, q.enqueueCalls)
+			},
+		},
+		{
+			name:           "Processing receipt cannot be retried",
+			targetURL:      "/v1/receipts/" + processingID.String() + "/retry",
+			mockRepo:       &mockReceiptRepository{receipts: fixturesWithStates()},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectInBody:   []string{"only failed receipts can be retried"},
+			verify: func(t *testing.T, repo *mockReceiptRepository, _ *mockStorage, q *mockEnqueuer) {
+				assert.Nil(t, repo.lastUpdated)
+				assert.Equal(t, 0, q.enqueueCalls)
+			},
+		},
+		{
+			name:           "Completed receipt cannot be retried",
+			targetURL:      "/v1/receipts/" + doneID.String() + "/retry",
+			mockRepo:       &mockReceiptRepository{receipts: fixturesWithStates()},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectInBody:   []string{"only failed receipts can be retried"},
+			verify: func(t *testing.T, repo *mockReceiptRepository, _ *mockStorage, q *mockEnqueuer) {
+				assert.Nil(t, repo.lastUpdated)
+				assert.Equal(t, 0, q.enqueueCalls)
+			},
+		},
+		{
+			name:           "Unsupported processor override returns 422",
+			targetURL:      "/v1/receipts/" + failedOCRID.String() + "/retry?processor=goauld",
+			mockRepo:       &mockReceiptRepository{receipts: fixturesWithStates()},
+			mockQueue:      &mockEnqueuer{},
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectInBody:   []string{"unsupported receipt processor"},
+			verify: func(t *testing.T, repo *mockReceiptRepository, _ *mockStorage, q *mockEnqueuer) {
+				assert.Nil(t, repo.lastUpdated)
+				assert.Equal(t, 0, q.enqueueCalls)
+			},
+		},
+		{
+			name:           "Missing queue client returns 500 without updating receipt",
+			targetURL:      "/v1/receipts/" + failedOCRID.String() + "/retry",
+			mockRepo:       &mockReceiptRepository{receipts: fixturesWithStates()},
+			nilQueue:       true,
+			expectedStatus: http.StatusInternalServerError,
+			expectInBody:   []string{"failed to enqueue receipt processing"},
+			verify: func(t *testing.T, repo *mockReceiptRepository, _ *mockStorage, _ *mockEnqueuer) {
+				assert.Nil(t, repo.lastUpdated)
+			},
+		},
+		{
+			name:           "Enqueue failure returns 500 without modifying receipt",
+			targetURL:      "/v1/receipts/" + failedOCRID.String() + "/retry",
+			mockRepo:       &mockReceiptRepository{receipts: fixturesWithStates()},
+			mockQueue:      &mockEnqueuer{enqueueErr: errors.New("redis unavailable")},
+			expectedStatus: http.StatusInternalServerError,
+			expectInBody:   []string{"failed to enqueue receipt processing"},
+			verify: func(t *testing.T, repo *mockReceiptRepository, _ *mockStorage, q *mockEnqueuer) {
+				assert.Equal(t, 1, q.enqueueCalls)
+				assert.Nil(t, repo.lastUpdated)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := echo.New()
+			g := e.Group("/v1")
+			store := &mockStorage{}
+			h := &Receipt{
+				echo:       g,
+				repository: tt.mockRepo,
+				storage:    store,
+				auditlog:   logger,
+			}
+			if !tt.nilQueue {
+				h.enqueuer = tt.mockQueue
+			}
+			g.POST("/receipts/:id/retry", h.retry)
+
+			req := httptest.NewRequest(http.MethodPost, tt.targetURL, nil)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.expectedStatus, rec.Code)
+			for _, exp := range tt.expectInBody {
+				assert.Contains(t, rec.Body.String(), exp)
+			}
+			if tt.verify != nil {
+				tt.verify(t, tt.mockRepo, store, tt.mockQueue)
+			}
+		})
+	}
+}
+
 func TestReceiptDestroy(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	activeID := "a0000000-0000-4000-8000-000000000009"

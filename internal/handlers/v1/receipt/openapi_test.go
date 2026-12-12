@@ -22,6 +22,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/jurgisjaska/binbogami/internal/api/openapi"
+	receiptdb "github.com/jurgisjaska/binbogami/internal/database/receipt"
 	"github.com/jurgisjaska/binbogami/internal/service/storage"
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
@@ -87,7 +88,28 @@ func TestReceiptOpenAPIContract(t *testing.T) {
 	carterID := uuid.MustParse("1adcdaf6-b21c-11ee-9a7a-5ab75f0c1cab")
 	pngID := "a0000000-0000-4000-8000-000000000009"
 	pdfID := "a0000000-0000-4000-8000-00000000000a"
+	failedID := "a0000000-0000-4000-8000-000000000008"
 	missingID := "99999999-9999-4999-8999-999999999999"
+
+	fixturesWithFailed := func() map[uuid.UUID]*receiptdb.Receipt {
+		fixtures := createReceiptTestFixtures()
+		fID := uuid.MustParse(failedID)
+		base := fixtures[uuid.MustParse(pngID)]
+		errMsg := "tesseract failed to read blurred scan"
+		fixtures[fID] = &receiptdb.Receipt{
+			ID:          fID,
+			FilePath:    "receipts/2026/02/gdo_battery_pack_receipt.jpg",
+			FileName:    "gdo_battery_pack_receipt.jpg",
+			MimeType:    "image/jpeg",
+			Processor:   receiptdb.ProcessorOCR,
+			Status:      receiptdb.StatusFailed,
+			Error:       &errMsg,
+			CreatedByID: base.CreatedByID,
+			CreatedBy:   base.CreatedBy,
+			CreatedAt:   base.CreatedAt,
+		}
+		return fixtures
+	}
 
 	authValidator := func(_ context.Context, input *openapi3filter.AuthenticationInput) error {
 		authHeader := input.RequestValidationInput.Request.Header.Get(echo.HeaderAuthorization)
@@ -426,6 +448,104 @@ func TestReceiptOpenAPIContract(t *testing.T) {
 			mockRepo:        &mockReceiptRepository{},
 			mockStore:       &mockStorage{uploadErr: errors.New("seaweedfs offline")},
 			mockQueue:       &mockEnqueuer{},
+			wantStatus:      http.StatusInternalServerError,
+			validateRequest: true,
+		},
+		{
+			name: "POST /v1/receipts/{id}/retry 200 retries failed receipt",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/receipts/"+failedID+"/retry", nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &carterID,
+			mockRepo:        &mockReceiptRepository{receipts: fixturesWithFailed()},
+			mockStore:       &mockStorage{},
+			mockQueue:       &mockEnqueuer{},
+			wantStatus:      http.StatusOK,
+			validateRequest: true,
+		},
+		{
+			name: "POST /v1/receipts/{id}/retry 200 retries failed receipt with processor override",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/receipts/"+failedID+"/retry?processor=ai", nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &carterID,
+			mockRepo:        &mockReceiptRepository{receipts: fixturesWithFailed()},
+			mockStore:       &mockStorage{},
+			mockQueue:       &mockEnqueuer{},
+			wantStatus:      http.StatusOK,
+			validateRequest: true,
+		},
+		{
+			name: "POST /v1/receipts/{id}/retry 400 invalid UUID",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/receipts/not-a-uuid/retry", nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &carterID,
+			mockRepo:        &mockReceiptRepository{receipts: fixturesWithFailed()},
+			mockStore:       &mockStorage{},
+			mockQueue:       &mockEnqueuer{},
+			wantStatus:      http.StatusBadRequest,
+			validateRequest: false,
+		},
+		{
+			name: "POST /v1/receipts/{id}/retry 404 not found",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/receipts/"+missingID+"/retry", nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &carterID,
+			mockRepo:        &mockReceiptRepository{receipts: fixturesWithFailed()},
+			mockStore:       &mockStorage{},
+			mockQueue:       &mockEnqueuer{},
+			wantStatus:      http.StatusNotFound,
+			validateRequest: true,
+		},
+		{
+			name: "POST /v1/receipts/{id}/retry 422 non-failed receipt",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/receipts/"+pngID+"/retry", nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &carterID,
+			mockRepo:        &mockReceiptRepository{receipts: fixturesWithFailed()},
+			mockStore:       &mockStorage{},
+			mockQueue:       &mockEnqueuer{},
+			wantStatus:      http.StatusUnprocessableEntity,
+			validateRequest: true,
+		},
+		{
+			name: "POST /v1/receipts/{id}/retry 422 unsupported processor",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/receipts/"+failedID+"/retry?processor=goauld", nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &carterID,
+			mockRepo:        &mockReceiptRepository{receipts: fixturesWithFailed()},
+			mockStore:       &mockStorage{},
+			mockQueue:       &mockEnqueuer{},
+			wantStatus:      http.StatusUnprocessableEntity,
+			validateRequest: false,
+		},
+		{
+			name: "POST /v1/receipts/{id}/retry 500 enqueue failure",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/receipts/"+failedID+"/retry", nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &carterID,
+			mockRepo:        &mockReceiptRepository{receipts: fixturesWithFailed()},
+			mockStore:       &mockStorage{},
+			mockQueue:       &mockEnqueuer{enqueueErr: errors.New("redis offline")},
 			wantStatus:      http.StatusInternalServerError,
 			validateRequest: true,
 		},

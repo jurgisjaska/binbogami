@@ -2,6 +2,7 @@ package receipt
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -61,6 +62,7 @@ func (h *Receipt) initialize() *Receipt {
 	h.echo.GET("/receipts/:id", h.show)
 	h.echo.GET("/receipts/:id/file", h.file)
 	h.echo.POST("/receipts", h.create)
+	h.echo.POST("/receipts/:id/retry", h.retry)
 	h.echo.DELETE("/receipts/:id", h.destroy)
 
 	return h
@@ -247,14 +249,7 @@ func (h *Receipt) create(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, api.Error("failed to create receipt"))
 	}
 
-	var enqueueErr error
-	switch processor {
-	case queue.TypeAI:
-		enqueueErr = h.enqueuer.EnqueueAI(ctx, entity.ID)
-	default:
-		enqueueErr = h.enqueuer.EnqueueOCR(ctx, entity.ID)
-	}
-	if enqueueErr != nil {
+	if enqueueErr := h.enqueueProcessing(ctx, processor, entity.ID); enqueueErr != nil {
 		h.auditlog.Error("receipt create error: failed to enqueue processing task", "processor", processor, "error", enqueueErr.Error(), "receipt_id", entity.ID, "user_id", userID)
 		entity.Status = receiptdb.StatusFailed
 		entity.Error = new(enqueueErr.Error())
@@ -267,6 +262,54 @@ func (h *Receipt) create(c *echo.Context) error {
 
 	h.auditlog.Info("receipt uploaded", "receipt_id", entity.ID, "file_path", entity.FilePath, "mime_type", entity.MimeType, "processor", processor, "user_id", userID)
 	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
+}
+
+// retry enqueues a new processing task for a failed receipt without modifying
+// the originally uploaded file or database record.
+func (h *Receipt) retry(c *echo.Context) error {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		h.auditlog.Warn("receipt retry error: incorrect receipt", "error", err.Error())
+		return c.JSON(http.StatusBadRequest, api.Error("incorrect receipt"))
+	}
+
+	entity, err := h.repository.Find(id)
+	if err != nil {
+		h.auditlog.Warn("receipt retry error: receipt not found", "error", err.Error(), "receipt_id", id)
+		return c.JSON(http.StatusNotFound, api.Error("receipt not found"))
+	}
+
+	if entity.Status != receiptdb.StatusFailed {
+		h.auditlog.Warn("receipt retry error: receipt is not failed", "receipt_id", id, "status", entity.Status)
+		return c.JSON(http.StatusUnprocessableEntity, api.Error("only failed receipts can be retried"))
+	}
+
+	processor, err := resolveRetryProcessor(c, entity.Processor)
+	if err != nil {
+		h.auditlog.Warn("receipt retry error: unsupported processor", "error", err.Error(), "receipt_id", id)
+		return c.JSON(http.StatusUnprocessableEntity, api.Error("unsupported receipt processor"))
+	}
+
+	if enqueueErr := h.enqueueProcessing(c.Request().Context(), processor, entity.ID); enqueueErr != nil {
+		h.auditlog.Error("receipt retry error: failed to enqueue processing task", "processor", processor, "error", enqueueErr.Error(), "receipt_id", entity.ID)
+		return c.JSON(http.StatusInternalServerError, api.Error("failed to enqueue receipt processing"))
+	}
+
+	h.auditlog.Info("receipt retry enqueued", "receipt_id", entity.ID, "file_path", entity.FilePath, "processor", processor)
+	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
+}
+
+func (h *Receipt) enqueueProcessing(ctx context.Context, processor string, receiptID uuid.UUID) error {
+	if h.enqueuer == nil {
+		return errors.New("queue client is not configured")
+	}
+
+	switch processor {
+	case queue.TypeAI:
+		return h.enqueuer.EnqueueAI(ctx, receiptID)
+	default:
+		return h.enqueuer.EnqueueOCR(ctx, receiptID)
+	}
 }
 
 // destroy soft-deletes a receipt by ID.
@@ -309,7 +352,23 @@ func resolveProcessor(c *echo.Context) (string, error) {
 		return queue.TypeOCR, nil
 	}
 
-	processor := strings.ToLower(raw)
+	return parseProcessor(raw)
+}
+
+func resolveRetryProcessor(c *echo.Context, current string) (string, error) {
+	raw := strings.TrimSpace(c.QueryParam(formFieldProcessor))
+	if raw == "" {
+		raw = strings.TrimSpace(current)
+	}
+	if raw == "" {
+		return queue.TypeOCR, nil
+	}
+
+	return parseProcessor(raw)
+}
+
+func parseProcessor(raw string) (string, error) {
+	processor := strings.ToLower(strings.TrimSpace(raw))
 	switch processor {
 	case queue.TypeOCR, queue.TypeAI:
 		return processor, nil
