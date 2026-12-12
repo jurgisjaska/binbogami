@@ -1,0 +1,195 @@
+openapi: 3.0.3
+info:
+  title: Binbogami Common API Components
+  version: 1.0.0
+  description: Shared schemas, parameters, and security schemes referenced by Binbogami service OpenAPI specifications.
+paths: {}
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT bearer token issued by the Auth service (`/auth/signin` or `/auth/signup` with a valid invitation).
+
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      required: false
+      description: Page number (1-indexed). Defaults to 1 when omitted or less than 1.
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    LimitParam:
+      name: limit
+      in: query
+      required: false
+      description: Number of items per page. Defaults to 25 when omitted or less than 1.
+      schema:
+        type: integer
+        minimum: 1
+        default: 25
+    SortParam:
+      name: sort
+      in: query
+      required: false
+      description: Field name to sort results by (lowercased by the server).
+      schema:
+        type: string
+        default: ""
+    OrderParam:
+      name: order
+      in: query
+      required: false
+      description: Sort direction. Defaults to `asc` for any value other than `asc` or `desc`.
+      schema:
+        type: string
+        enum:
+          - asc
+          - desc
+        default: asc
+    SearchParam:
+      name: search
+      in: query
+      required: false
+      description: Search query string (lowercased by the server).
+      schema:
+        type: string
+        default: ""
+
+  schemas:
+    ResponseMetadata:
+      type: object
+      description: Pagination, sorting, and filtering metadata included in API response envelopes. Zero-valued on error responses.
+      required:
+        - total
+        - limit
+        - page
+        - pages
+        - search
+        - sort
+        - order
+      properties:
+        total:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 25
+        page:
+          type: integer
+          example: 1
+        pages:
+          type: number
+          example: 1
+        search:
+          type: string
+          example: ""
+        sort:
+          type: string
+          example: ""
+        order:
+          type: string
+          enum:
+            - ""
+            - asc
+            - desc
+          example: asc
+
+    ErrorResponse:
+      type: object
+      description: Standard error response envelope returned by `api.Error` and `api.Errors`.
+      required:
+        - status
+        - metadata
+      properties:
+        status:
+          type: string
+          enum:
+            - error
+          example: error
+        message:
+          type: string
+          description: Lowercased human-readable error message.
+          example: bad request
+        data:
+          nullable: true
+          description: Optional additional error details (such as validation failure text or contextual entity data).
+        metadata:
+          $ref: '#/components/schemas/ResponseMetadata'
+
+    UserRole:
+      type: integer
+      description: |
+        Numeric user role identifier:
+        - `1`: default
+        - `2`: readonly
+        - `3`: billing
+        - `4`: admin
+        - `5`: manager
+        - `6`: owner
+      enum:
+        - 1
+        - 2
+        - 3
+        - 4
+        - 5
+        - 6
+      example: 1
+
+    User:
+      type: object
+      description: Public representation of a user account (password hash and salt are never serialized).
+      required:
+        - id
+        - email
+        - name
+        - surname
+        - position
+        - role
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: aff84550-b21f-11ee-8ac0-5ab75f0c1cab
+        email:
+          type: string
+          format: email
+          example: tealc.of.chulak@sgc.example.com
+        name:
+          type: string
+          example: Teal'c
+        surname:
+          type: string
+          example: Chulak
+        position:
+          type: string
+          nullable: true
+          example: First Prime
+        role:
+          $ref: '#/components/schemas/UserRole'
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-15T10:30:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+        confirmed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Omitted when the user has not been confirmed.
+          example: "2026-01-15T10:35:00Z"
+        deleted_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Omitted when the user is not deleted.
+          example: null

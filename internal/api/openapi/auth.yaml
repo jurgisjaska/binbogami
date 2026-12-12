@@ -1,0 +1,581 @@
+openapi: 3.0.3
+info:
+  title: Binbogami Auth Service API
+  version: 1.0.0
+  description: Authentication, user registration, invitation verification, and password reset endpoints.
+servers:
+  - url: http://binbogami:8102
+    description: Local Auth service (default .env.example host)
+  - url: http://localhost:8102
+    description: Localhost Auth service
+tags:
+  - name: Auth
+    description: Sign-in and user registration
+  - name: Password Reset
+    description: Password recovery and reset token flow
+  - name: Invitation
+    description: Registration invitation inspection
+
+paths:
+  /auth/signin:
+    put:
+      tags:
+        - Auth
+      summary: Sign in with email and password
+      description: Authenticates a non-deleted, confirmed user and returns a signed JWT token along with the user profile.
+      operationId: signin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SigninRequest'
+      responses:
+        "200":
+          description: Authentication succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SigninSuccessResponse'
+        "400":
+          description: Malformed request body.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "401":
+          description: Invalid credentials, unknown/deleted user, or unconfirmed user (when unconfirmed, `data` contains the `User` object).
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "422":
+          description: Validation error on request fields.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error (e.g., JWT token generation failed).
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+  /auth/signup:
+    post:
+      tags:
+        - Auth
+      summary: Register a new user
+      description: |
+        Creates a new user account. If `invitation_id` references a valid, non-deleted, unexpired invitation,
+        the user is immediately confirmed, assigned the invitation's role (when set), and returned with a signed JWT `token`.
+        Without a valid invitation, the user is created unconfirmed and `token` is an empty string.
+      operationId: signup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignupRequest'
+      responses:
+        "200":
+          description: User account created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupSuccessResponse'
+        "400":
+          description: Malformed request body.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "422":
+          description: Validation error or email address already in use.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error during password hashing, persistence, or token creation.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+  /auth/forgot-password:
+    post:
+      tags:
+        - Password Reset
+      summary: Request a password reset email
+      description: Creates a password reset token for an active user and emails a reset link (subject to a limit of 10 active reset tokens per user).
+      operationId: forgotPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotRequest'
+      responses:
+        "200":
+          description: Password reset token created and email sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordResetSuccessResponse'
+        "400":
+          description: Malformed request body.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "404":
+          description: Active user with the given email was not found.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "422":
+          description: Validation error or too many active password reset requests.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error creating token or sending reset email.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+  /auth/reset-password/{id}:
+    get:
+      tags:
+        - Password Reset
+      summary: Open a password reset token
+      description: Validates a password reset token by UUID and records `opened_at` on first open. A token must be opened before `POST /auth/reset-password` will accept it.
+      operationId: openPasswordReset
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Password reset token UUID.
+          schema:
+            type: string
+            format: uuid
+            example: 550e8400-e29b-41d4-a716-446655440000
+      responses:
+        "200":
+          description: Password reset token found and marked as opened.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordResetSuccessResponse'
+        "400":
+          description: Invalid password reset token UUID format.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "404":
+          description: Password reset token not found or expired.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error updating password reset token.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+  /auth/reset-password:
+    post:
+      tags:
+        - Password Reset
+      summary: Complete a password reset
+      description: Updates the user's password using a previously opened password reset token and immediately expires the token.
+      operationId: resetPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        "200":
+          description: Password updated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSuccessResponse'
+        "400":
+          description: Malformed request body.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "401":
+          description: Password reset token has not been opened yet, or the associated user was not found.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "404":
+          description: Password reset token not found or expired.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "422":
+          description: Validation error (e.g., password too short or mismatching `repeated_password`).
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error hashing password, updating user, or expiring token.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+  /auth/invitation/{id}:
+    get:
+      tags:
+        - Invitation
+      summary: Open an invitation
+      description: Retrieves a valid, unexpired, non-deleted invitation by UUID and records `opened_at` on first open.
+      operationId: openInvitation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Invitation UUID.
+          schema:
+            type: string
+            format: uuid
+            example: a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
+      responses:
+        "200":
+          description: Invitation found and marked as opened.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationSuccessResponse'
+        "400":
+          description: Invalid invitation UUID format.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "404":
+          description: Invitation not found, already used, or expired.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error updating invitation.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    SigninRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: tealc.of.chulak@sgc.example.com
+        password:
+          type: string
+          format: password
+          minLength: 1
+          example: sholva123
+
+    SigninResponse:
+      type: object
+      required:
+        - token
+        - user
+      properties:
+        token:
+          type: string
+          description: Signed JWT access token.
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhZmY4NDU1MC1iMjFmLTExZWUtOGFjMC01YWI3NWYwYzFjYWIifQ.signature
+        user:
+          $ref: './common.yaml#/components/schemas/User'
+
+    SigninSuccessResponse:
+      type: object
+      required:
+        - status
+        - data
+        - metadata
+      properties:
+        status:
+          type: string
+          enum:
+            - success
+          example: success
+        data:
+          $ref: '#/components/schemas/SigninResponse'
+        metadata:
+          $ref: './common.yaml#/components/schemas/ResponseMetadata'
+
+    SignupRequest:
+      type: object
+      required:
+        - email
+        - password
+        - repeated_password
+        - name
+        - surname
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 127
+          example: samantha.carter@sgc.example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          example: wormhole123
+        repeated_password:
+          type: string
+          format: password
+          minLength: 8
+          description: Must match `password`.
+          example: wormhole123
+        name:
+          type: string
+          minLength: 3
+          maxLength: 63
+          example: Samantha
+        surname:
+          type: string
+          minLength: 3
+          maxLength: 63
+          example: Carter
+        position:
+          type: string
+          nullable: true
+          minLength: 3
+          maxLength: 63
+          example: Major
+        invitation_id:
+          type: string
+          format: uuid
+          nullable: true
+          example: a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
+
+    SignupResponse:
+      type: object
+      required:
+        - user
+        - token
+      properties:
+        user:
+          $ref: './common.yaml#/components/schemas/User'
+        token:
+          type: string
+          description: Signed JWT access token when signed up with a valid invitation; empty string otherwise.
+          example: ""
+
+    SignupSuccessResponse:
+      type: object
+      required:
+        - status
+        - data
+        - metadata
+      properties:
+        status:
+          type: string
+          enum:
+            - success
+          example: success
+        data:
+          $ref: '#/components/schemas/SignupResponse'
+        metadata:
+          $ref: './common.yaml#/components/schemas/ResponseMetadata'
+
+    ForgotRequest:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          format: email
+          example: daniel.jackson@sgc.example.com
+
+    ResetPasswordRequest:
+      type: object
+      required:
+        - password
+        - repeated_password
+        - token
+      properties:
+        password:
+          type: string
+          format: password
+          minLength: 8
+          example: abydos1234
+        repeated_password:
+          type: string
+          format: password
+          minLength: 8
+          description: Must match `password`.
+          example: abydos1234
+        token:
+          type: string
+          format: uuid
+          description: Password reset token UUID obtained from the reset link and opened via `GET /auth/reset-password/{id}`.
+          example: 550e8400-e29b-41d4-a716-446655440000
+
+    PasswordReset:
+      type: object
+      description: Public representation of a password reset token (`ip`, `user_agent`, and `expire_at` are omitted from JSON).
+      required:
+        - id
+        - user_id
+        - created_at
+        - opened_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+        user_id:
+          type: string
+          format: uuid
+          example: aff84550-b21f-11ee-8ac0-5ab75f0c1cab
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-15T10:30:00Z"
+        opened_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2026-01-15T10:32:00Z"
+
+    PasswordResetSuccessResponse:
+      type: object
+      required:
+        - status
+        - data
+        - metadata
+      properties:
+        status:
+          type: string
+          enum:
+            - success
+          example: success
+        data:
+          $ref: '#/components/schemas/PasswordReset'
+        metadata:
+          $ref: './common.yaml#/components/schemas/ResponseMetadata'
+
+    UserSuccessResponse:
+      type: object
+      required:
+        - status
+        - data
+        - metadata
+      properties:
+        status:
+          type: string
+          enum:
+            - success
+          example: success
+        data:
+          $ref: './common.yaml#/components/schemas/User'
+        metadata:
+          $ref: './common.yaml#/components/schemas/ResponseMetadata'
+
+    Invitation:
+      type: object
+      description: Registration invitation sent to a prospective user.
+      required:
+        - id
+        - email
+        - role
+        - created_by
+        - user_id
+        - created_at
+        - opened_at
+        - deleted_at
+        - expired_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          nullable: true
+          example: a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
+        email:
+          type: string
+          format: email
+          example: george.hammond@sgc.example.com
+        role:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 6
+          description: Optional role assigned to the user on signup (`1=default, 2=readonly, 3=billing, 4=admin, 5=manager, 6=owner`).
+          example: 4
+        created_by:
+          type: string
+          format: uuid
+          nullable: true
+          example: 05e7257a-b21c-11ee-9a7a-5ab75f0c1cab
+        user_id:
+          type: string
+          format: uuid
+          nullable: true
+          example: null
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-15T10:30:00Z"
+        opened_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2026-01-15T10:31:00Z"
+        deleted_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+        expired_at:
+          type: string
+          format: date-time
+          example: "2026-01-16T10:30:00Z"
+
+    InvitationSuccessResponse:
+      type: object
+      required:
+        - status
+        - data
+        - metadata
+      properties:
+        status:
+          type: string
+          enum:
+            - success
+          example: success
+        data:
+          $ref: '#/components/schemas/Invitation'
+        metadata:
+          $ref: './common.yaml#/components/schemas/ResponseMetadata'
