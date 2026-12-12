@@ -21,6 +21,9 @@ const (
 	// Auth is the OpenAPI specification for the Auth service.
 	Auth Spec = "auth.yaml"
 
+	// Receipt is the OpenAPI specification for the Receipt service.
+	Receipt Spec = "receipt.yaml"
+
 	// ContentTypeYAML is the media type used when serving OpenAPI YAML specifications.
 	ContentTypeYAML = "application/yaml; charset=utf-8"
 )
