@@ -81,7 +81,7 @@ func (m *mockBookRepository) Create(b *models.Book) (*book.Book, error) {
 	var createdBy *user.User
 	if b.CreatedBy != nil {
 		createdBy = &user.User{
-			Id:      *b.CreatedBy,
+			ID:      *b.CreatedBy,
 			Email:   "jack.oneil@sgc.example.com",
 			Name:    "Jack",
 			Surname: "O'Neill",
@@ -89,7 +89,7 @@ func (m *mockBookRepository) Create(b *models.Book) (*book.Book, error) {
 		}
 	}
 	entity := &book.Book{
-		Id:          uuid.New(),
+		ID:          uuid.New(),
 		Name:        b.Name,
 		Description: b.Description,
 		CreatedByID: b.CreatedBy,
@@ -99,7 +99,7 @@ func (m *mockBookRepository) Create(b *models.Book) (*book.Book, error) {
 	if m.books == nil {
 		m.books = map[uuid.UUID]*book.Book{}
 	}
-	m.books[entity.Id] = entity
+	m.books[entity.ID] = entity
 	m.lastCreated = entity
 	return entity, nil
 }
@@ -111,7 +111,7 @@ func (m *mockBookRepository) Update(b *book.Book) error {
 	if m.books == nil {
 		m.books = map[uuid.UUID]*book.Book{}
 	}
-	m.books[b.Id] = b
+	m.books[b.ID] = b
 	m.lastUpdated = b
 	return nil
 }
@@ -119,7 +119,7 @@ func (m *mockBookRepository) Update(b *book.Book) error {
 func withBookAuthUser(userID uuid.UUID) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
-			v1.SetActiveUser(c, &user.User{Id: userID})
+			v1.SetActiveUser(c, &user.User{ID: userID})
 			return next(c)
 		}
 	}
@@ -134,7 +134,7 @@ func createBookTestFixtures() map[uuid.UUID]*book.Book {
 	jackPos := "Colonel"
 	carterPos := "Major"
 	jack := &user.User{
-		Id:        jackID,
+		ID:        jackID,
 		Email:     "jack.oneil@sgc.example.com",
 		Name:      "Jack",
 		Surname:   "O'Neill",
@@ -143,7 +143,7 @@ func createBookTestFixtures() map[uuid.UUID]*book.Book {
 		CreatedAt: now,
 	}
 	carter := &user.User{
-		Id:        carterID,
+		ID:        carterID,
 		Email:     "samantha.carter@sgc.example.com",
 		Name:      "Samantha",
 		Surname:   "Carter",
@@ -152,7 +152,7 @@ func createBookTestFixtures() map[uuid.UUID]*book.Book {
 		CreatedAt: now,
 	}
 	tealc := &user.User{
-		Id:        tealcID,
+		ID:        tealcID,
 		Email:     "tealc.of.chulak@sgc.example.com",
 		Name:      "Teal'c",
 		Surname:   "Chulak",
@@ -172,7 +172,7 @@ func createBookTestFixtures() map[uuid.UUID]*book.Book {
 
 	return map[uuid.UUID]*book.Book{
 		book2026ID: {
-			Id:          book2026ID,
+			ID:          book2026ID,
 			Name:        "Year 2026",
 			Description: &desc2026,
 			CreatedByID: &jackID,
@@ -180,7 +180,7 @@ func createBookTestFixtures() map[uuid.UUID]*book.Book {
 			CreatedAt:   now,
 		},
 		book2025ID: {
-			Id:          book2025ID,
+			ID:          book2025ID,
 			Name:        "Year 2025",
 			Description: &desc2025,
 			CreatedByID: &jackID,
@@ -189,7 +189,7 @@ func createBookTestFixtures() map[uuid.UUID]*book.Book {
 			ClosedAt:    &now,
 		},
 		bookOffWorldID: {
-			Id:          bookOffWorldID,
+			ID:          bookOffWorldID,
 			Name:        "Year 2026 - Off-World Trade & Barter",
 			Description: &descOffWorld,
 			CreatedByID: &tealcID,
@@ -197,7 +197,7 @@ func createBookTestFixtures() map[uuid.UUID]*book.Book {
 			CreatedAt:   now,
 		},
 		bookDeletedID: {
-			Id:          bookDeletedID,
+			ID:          bookDeletedID,
 			Name:        "Year 2025 deleted",
 			Description: &descDeleted,
 			CreatedByID: &carterID,
@@ -466,7 +466,7 @@ func TestBookCreate(t *testing.T) {
 				require.NotNil(t, repo.lastCreated.CreatedByID)
 				assert.Equal(t, jackID, *repo.lastCreated.CreatedByID)
 				require.NotNil(t, repo.lastCreated.CreatedBy)
-				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.Id)
+				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.ID)
 			},
 		},
 		{
@@ -482,7 +482,7 @@ func TestBookCreate(t *testing.T) {
 				require.NotNil(t, repo.lastCreated.CreatedByID)
 				assert.Equal(t, jackID, *repo.lastCreated.CreatedByID)
 				require.NotNil(t, repo.lastCreated.CreatedBy)
-				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.Id)
+				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.ID)
 			},
 		},
 		{
@@ -498,7 +498,7 @@ func TestBookCreate(t *testing.T) {
 				assert.Equal(t, jackID, *repo.lastCreated.CreatedByID)
 				assert.NotEqual(t, spoofedID, *repo.lastCreated.CreatedByID)
 				require.NotNil(t, repo.lastCreated.CreatedBy)
-				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.Id)
+				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.ID)
 			},
 		},
 		{

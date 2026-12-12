@@ -95,7 +95,7 @@ func (m *mockCategoryRepository) Create(c *models.Category) (*category.Category,
 	var createdBy *user.User
 	if c.CreatedBy != nil {
 		createdBy = &user.User{
-			Id:      *c.CreatedBy,
+			ID:      *c.CreatedBy,
 			Email:   "jack.oneil@sgc.example.com",
 			Name:    "Jack",
 			Surname: "O'Neill",
@@ -103,7 +103,7 @@ func (m *mockCategoryRepository) Create(c *models.Category) (*category.Category,
 		}
 	}
 	entity := &category.Category{
-		Id:          uuid.New(),
+		ID:          uuid.New(),
 		Name:        c.Name,
 		Description: c.Description,
 		Color:       c.Color,
@@ -115,7 +115,7 @@ func (m *mockCategoryRepository) Create(c *models.Category) (*category.Category,
 	if m.categories == nil {
 		m.categories = map[uuid.UUID]*category.Category{}
 	}
-	m.categories[entity.Id] = entity
+	m.categories[entity.ID] = entity
 	m.lastCreated = entity
 	return entity, nil
 }
@@ -127,7 +127,7 @@ func (m *mockCategoryRepository) Update(c *category.Category) error {
 	if m.categories == nil {
 		m.categories = map[uuid.UUID]*category.Category{}
 	}
-	m.categories[c.Id] = c
+	m.categories[c.ID] = c
 	m.lastUpdated = c
 	return nil
 }
@@ -135,7 +135,7 @@ func (m *mockCategoryRepository) Update(c *category.Category) error {
 func withCategoryAuthUser(userID uuid.UUID) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
-			v1.SetActiveUser(c, &user.User{Id: userID})
+			v1.SetActiveUser(c, &user.User{ID: userID})
 			return next(c)
 		}
 	}
@@ -149,7 +149,7 @@ func createCategoryTestFixtures() map[uuid.UUID]*category.Category {
 	jackPos := "Colonel"
 	danielPos := "Archaeologist"
 	jack := &user.User{
-		Id:        jackID,
+		ID:        jackID,
 		Email:     "jack.oneil@sgc.example.com",
 		Name:      "Jack",
 		Surname:   "O'Neill",
@@ -158,7 +158,7 @@ func createCategoryTestFixtures() map[uuid.UUID]*category.Category {
 		CreatedAt: now,
 	}
 	daniel := &user.User{
-		Id:        danielID,
+		ID:        danielID,
 		Email:     "daniel.jackson@sgc.example.com",
 		Name:      "Daniel",
 		Surname:   "Jackson",
@@ -185,7 +185,7 @@ func createCategoryTestFixtures() map[uuid.UUID]*category.Category {
 
 	return map[uuid.UUID]*category.Category{
 		cat1ID: {
-			Id:          cat1ID,
+			ID:          cat1ID,
 			Name:        "Mission Supplies",
 			Description: &desc1,
 			Color:       &color1,
@@ -195,7 +195,7 @@ func createCategoryTestFixtures() map[uuid.UUID]*category.Category {
 			CreatedAt:   now,
 		},
 		cat2ID: {
-			Id:          cat2ID,
+			ID:          cat2ID,
 			Name:        "Artifact Research",
 			Description: &desc2,
 			Color:       &color2,
@@ -205,7 +205,7 @@ func createCategoryTestFixtures() map[uuid.UUID]*category.Category {
 			CreatedAt:   now,
 		},
 		catDeletedID: {
-			Id:          catDeletedID,
+			ID:          catDeletedID,
 			Name:        "NID Black Budget",
 			Description: &desc3,
 			Color:       &color3,
@@ -363,7 +363,7 @@ func TestCategoryCreate(t *testing.T) {
 				require.NotNil(t, repo.lastCreated.CreatedByID)
 				assert.Equal(t, jackID, *repo.lastCreated.CreatedByID)
 				require.NotNil(t, repo.lastCreated.CreatedBy)
-				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.Id)
+				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.ID)
 			},
 		},
 		{
@@ -381,7 +381,7 @@ func TestCategoryCreate(t *testing.T) {
 				require.NotNil(t, repo.lastCreated.CreatedByID)
 				assert.Equal(t, jackID, *repo.lastCreated.CreatedByID)
 				require.NotNil(t, repo.lastCreated.CreatedBy)
-				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.Id)
+				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.ID)
 			},
 		},
 		{
@@ -397,7 +397,7 @@ func TestCategoryCreate(t *testing.T) {
 				assert.Equal(t, jackID, *repo.lastCreated.CreatedByID)
 				assert.NotEqual(t, spoofedID, *repo.lastCreated.CreatedByID)
 				require.NotNil(t, repo.lastCreated.CreatedBy)
-				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.Id)
+				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.ID)
 			},
 		},
 		{

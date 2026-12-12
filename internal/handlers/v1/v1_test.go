@@ -58,7 +58,7 @@ func TestClaims(t *testing.T) {
 		{
 			name: "Returns claims from valid JWT token",
 			setup: func(c *echo.Context) {
-				c.Set("user", &jwt.Token{Claims: &token.Claims{Id: &jackID}})
+				c.Set("user", &jwt.Token{Claims: &token.Claims{ID: &jackID}})
 			},
 			expectID: &jackID,
 		},
@@ -70,7 +70,7 @@ func TestClaims(t *testing.T) {
 		{
 			name: "Returns error when claim ID is nil",
 			setup: func(c *echo.Context) {
-				c.Set("user", &jwt.Token{Claims: &token.Claims{Id: nil}})
+				c.Set("user", &jwt.Token{Claims: &token.Claims{ID: nil}})
 			},
 			expectErr: true,
 		},
@@ -91,7 +91,7 @@ func TestClaims(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NotNil(t, claims)
-			assert.Equal(t, tt.expectID, claims.Id)
+			assert.Equal(t, tt.expectID, claims.ID)
 		})
 	}
 }
@@ -109,15 +109,15 @@ func TestUserID(t *testing.T) {
 		{
 			name: "Prefers active user cached in context",
 			setup: func(c *echo.Context) {
-				SetActiveUser(c, &u.User{Id: jackID})
-				c.Set("user", &jwt.Token{Claims: &token.Claims{Id: &carterID}})
+				SetActiveUser(c, &u.User{ID: jackID})
+				c.Set("user", &jwt.Token{Claims: &token.Claims{ID: &carterID}})
 			},
 			expectID: jackID,
 		},
 		{
 			name: "Falls back to JWT claims when active user is not cached",
 			setup: func(c *echo.Context) {
-				c.Set("user", &jwt.Token{Claims: &token.Claims{Id: &carterID}})
+				c.Set("user", &jwt.Token{Claims: &token.Claims{ID: &carterID}})
 			},
 			expectID: carterID,
 		},
@@ -148,7 +148,7 @@ func TestUserID(t *testing.T) {
 
 func TestCurrentUser(t *testing.T) {
 	jackID := uuid.MustParse("05e7257a-b21c-11ee-9a7a-5ab75f0c1cab")
-	jack := &u.User{Id: jackID, Email: "jack.oneil@sgc.example.com", Name: "Jack"}
+	jack := &u.User{ID: jackID, Email: "jack.oneil@sgc.example.com", Name: "Jack"}
 
 	tests := []struct {
 		name             string
@@ -171,7 +171,7 @@ func TestCurrentUser(t *testing.T) {
 		{
 			name: "Falls back to repository lookup using JWT claims",
 			setup: func(c *echo.Context) {
-				c.Set("user", &jwt.Token{Claims: &token.Claims{Id: &jackID}})
+				c.Set("user", &jwt.Token{Claims: &token.Claims{ID: &jackID}})
 			},
 			repo:             &stubUserRepository{user: jack},
 			expectUser:       jack,
@@ -180,7 +180,7 @@ func TestCurrentUser(t *testing.T) {
 		{
 			name: "Returns error when repository is nil and active user is not cached",
 			setup: func(c *echo.Context) {
-				c.Set("user", &jwt.Token{Claims: &token.Claims{Id: &jackID}})
+				c.Set("user", &jwt.Token{Claims: &token.Claims{ID: &jackID}})
 			},
 			nilRepo:   true,
 			expectErr: true,

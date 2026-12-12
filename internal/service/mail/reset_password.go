@@ -15,7 +15,7 @@ var resetPasswordTemplate = template.Must(template.ParseFS(templates.FS, "reset_
 
 // SendResetPassword sends a password reset email to the given user.
 func (m *Mailer) SendResetPassword(u *user.User, pr *password.Reset) error {
-	content, err := m.renderResetPassword(u.Name, &pr.Id)
+	content, err := m.renderResetPassword(u.Name, &pr.ID)
 	if err != nil {
 		return err
 	}

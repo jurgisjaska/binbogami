@@ -126,7 +126,7 @@ func TestAuthOpenAPIContract(t *testing.T) {
 	positionMajor := "Major"
 
 	tealc := &user.User{
-		Id:          tealcID,
+		ID:          tealcID,
 		Email:       "tealc.of.chulak@sgc.example.com",
 		Name:        "Teal'c",
 		Surname:     "Chulak",
@@ -139,7 +139,7 @@ func TestAuthOpenAPIContract(t *testing.T) {
 	}
 
 	cameron := &user.User{
-		Id:          cameronID,
+		ID:          cameronID,
 		Email:       "cameron.mitchell@sgc.example.com",
 		Name:        "Cameron",
 		Surname:     "Mitchell",
@@ -162,7 +162,7 @@ func TestAuthOpenAPIContract(t *testing.T) {
 		invitation: &mockInvitationRepository{
 			invitationsByID: map[uuid.UUID]*invitation.Invitation{
 				validInvID: {
-					Id:        &validInvID,
+					ID:        &validInvID,
 					Email:     "samantha.carter@sgc.example.com",
 					Role:      &roleAdmin,
 					CreatedBy: &jackID,
@@ -170,7 +170,7 @@ func TestAuthOpenAPIContract(t *testing.T) {
 					ExpiredAt: now.Add(24 * time.Hour),
 				},
 				openInvID: {
-					Id:        &openInvID,
+					ID:        &openInvID,
 					Email:     "george.hammond@sgc.example.com",
 					Role:      nil,
 					CreatedBy: &jackID,
@@ -190,7 +190,7 @@ func TestAuthOpenAPIContract(t *testing.T) {
 						cameron.Email: cameron,
 					},
 					usersByID: map[uuid.UUID]*user.User{
-						tealc.Id: tealc,
+						tealc.ID: tealc,
 					},
 				},
 				existingByEmail: map[string]*user.User{
@@ -200,14 +200,14 @@ func TestAuthOpenAPIContract(t *testing.T) {
 			passwordReset: &mockPasswordResetRepository{
 				resetsByID: map[uuid.UUID]*password.Reset{
 					unopenedResetID: {
-						Id:        unopenedResetID,
-						UserId:    tealc.Id,
+						ID:        unopenedResetID,
+						UserID:    tealc.ID,
 						CreatedAt: now,
 						ExpireAt:  now.Add(2 * time.Hour),
 					},
 					openedResetID: {
-						Id:        openedResetID,
-						UserId:    tealc.Id,
+						ID:        openedResetID,
+						UserID:    tealc.ID,
 						CreatedAt: now,
 						OpenedAt:  &now,
 						ExpireAt:  now.Add(2 * time.Hour),

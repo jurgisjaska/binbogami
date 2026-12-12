@@ -11,23 +11,26 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 	"github.com/jurgisjaska/binbogami/internal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 type mockS3Client struct {
-	putInput       *s3.PutObjectInput
-	putBody        []byte
-	putErr         error
-	getInput       *s3.GetObjectInput
-	getBody        []byte
-	getErr         error
-	deleteInput    *s3.DeleteObjectInput
-	deleteErr      error
-	headBucketErr  error
-	createBucketIn *s3.CreateBucketInput
-	createErr      error
+	putInput         *s3.PutObjectInput
+	putBody          []byte
+	putErr           error
+	getInput         *s3.GetObjectInput
+	getBody          []byte
+	getContentType   string
+	getContentLength int64
+	getErr           error
+	deleteInput      *s3.DeleteObjectInput
+	deleteErr        error
+	headBucketErr    error
+	createBucketIn   *s3.CreateBucketInput
+	createErr        error
 }
 
 func (m *mockS3Client) PutObject(_ context.Context, params *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
@@ -47,9 +50,16 @@ func (m *mockS3Client) GetObject(_ context.Context, params *s3.GetObjectInput, _
 	if m.getErr != nil {
 		return nil, m.getErr
 	}
-	return &s3.GetObjectOutput{
+	out := &s3.GetObjectOutput{
 		Body: io.NopCloser(bytes.NewReader(m.getBody)),
-	}, nil
+	}
+	if m.getContentType != "" {
+		out.ContentType = aws.String(m.getContentType)
+	}
+	if m.getContentLength > 0 {
+		out.ContentLength = aws.Int64(m.getContentLength)
+	}
+	return out, nil
 }
 
 func (m *mockS3Client) DeleteObject(_ context.Context, params *s3.DeleteObjectInput, _ ...func(*s3.Options)) (*s3.DeleteObjectOutput, error) {
@@ -392,6 +402,100 @@ func TestS3Download(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.getBody, data)
+			require.NotNil(t, mock.getInput)
+			assert.Equal(t, "receipts", aws.ToString(mock.getInput.Bucket))
+			assert.Equal(t, tt.key, aws.ToString(mock.getInput.Key))
+		})
+	}
+}
+
+func TestS3Open(t *testing.T) {
+	tests := []struct {
+		name           string
+		key            string
+		getBody        []byte
+		getContentType string
+		getLength      int64
+		getErr         error
+		expectErr      bool
+		expectNotFound bool
+	}{
+		{
+			name:           "streams object body and metadata",
+			key:            "receipts/2026/12/sg1-expense.png",
+			getBody:        []byte("png-receipt-bytes"),
+			getContentType: "image/png",
+			getLength:      17,
+		},
+		{
+			name:      "rejects empty key",
+			key:       "",
+			expectErr: true,
+		},
+		{
+			name:           "maps NoSuchKey to ErrNotFound",
+			key:            "receipts/2026/12/missing.png",
+			getErr:         &types.NoSuchKey{},
+			expectErr:      true,
+			expectNotFound: true,
+		},
+		{
+			name:           "maps NotFound to ErrNotFound",
+			key:            "receipts/2026/12/missing.png",
+			getErr:         &types.NotFound{},
+			expectErr:      true,
+			expectNotFound: true,
+		},
+		{
+			name:           "maps smithy NoSuchKey API error to ErrNotFound",
+			key:            "receipts/2026/12/missing.png",
+			getErr:         &smithy.GenericAPIError{Code: "NoSuchKey", Message: "key does not exist"},
+			expectErr:      true,
+			expectNotFound: true,
+		},
+		{
+			name:      "returns non-not-found S3 error directly",
+			key:       "receipts/2026/12/outage.png",
+			getErr:    errors.New("seaweedfs offline"),
+			expectErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mock := &mockS3Client{
+				getBody:          tt.getBody,
+				getContentType:   tt.getContentType,
+				getContentLength: tt.getLength,
+				getErr:           tt.getErr,
+			}
+			store := &S3{
+				client:   mock,
+				bucket:   "receipts",
+				auditlog: slog.New(slog.DiscardHandler),
+			}
+
+			obj, err := store.Open(t.Context(), tt.key)
+			if tt.expectErr {
+				require.Error(t, err)
+				assert.Nil(t, obj)
+				if tt.expectNotFound {
+					assert.ErrorIs(t, err, ErrNotFound)
+				} else {
+					assert.NotErrorIs(t, err, ErrNotFound)
+				}
+				return
+			}
+
+			require.NoError(t, err)
+			require.NotNil(t, obj)
+			defer func() { _ = obj.Body.Close() }()
+
+			body, readErr := io.ReadAll(obj.Body)
+			require.NoError(t, readErr)
+			assert.Equal(t, tt.getBody, body)
+			assert.Equal(t, tt.getContentType, obj.ContentType)
+			assert.Equal(t, tt.getLength, obj.ContentLength)
 			require.NotNil(t, mock.getInput)
 			assert.Equal(t, "receipts", aws.ToString(mock.getInput.Bucket))
 			assert.Equal(t, tt.key, aws.ToString(mock.getInput.Key))

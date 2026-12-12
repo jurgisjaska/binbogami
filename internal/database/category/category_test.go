@@ -115,7 +115,7 @@ func TestCategoryStruct(t *testing.T) {
 	icon := "boxes-stacked"
 	position := "Colonel"
 	creator := &user.User{
-		Id:        jackID,
+		ID:        jackID,
 		Email:     "jack.oneil@sgc.example.com",
 		Name:      "Jack",
 		Surname:   "O'Neill",
@@ -133,7 +133,7 @@ func TestCategoryStruct(t *testing.T) {
 		{
 			name: "Category with description, color, and icon",
 			category: &Category{
-				Id:          id,
+				ID:          id,
 				Name:        "Mission Supplies",
 				Description: &desc,
 				Color:       &color,
@@ -148,7 +148,7 @@ func TestCategoryStruct(t *testing.T) {
 		{
 			name: "Category without optional description, color, and icon",
 			category: &Category{
-				Id:          id,
+				ID:          id,
 				Name:        "Off-World Recon",
 				Description: nil,
 				Color:       nil,
@@ -164,7 +164,7 @@ func TestCategoryStruct(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.NotNil(t, tt.category.Id)
+			assert.NotNil(t, tt.category.ID)
 			assert.NotEmpty(t, tt.category.Name)
 			assert.Equal(t, &jackID, tt.category.CreatedByID)
 			assert.Equal(t, creator, tt.category.CreatedBy)
@@ -256,12 +256,12 @@ func TestRepositoryFind(t *testing.T) {
 
 	require.NoError(t, err)
 	require.NotNil(t, entity)
-	assert.Equal(t, catID, entity.Id)
+	assert.Equal(t, catID, entity.ID)
 	assert.Equal(t, "Mission Supplies", entity.Name)
 	require.NotNil(t, entity.CreatedByID)
 	assert.Equal(t, jackID, *entity.CreatedByID)
 	require.NotNil(t, entity.CreatedBy)
-	assert.Equal(t, jackID, entity.CreatedBy.Id)
+	assert.Equal(t, jackID, entity.CreatedBy.ID)
 	assert.Equal(t, "jack.oneil@sgc.example.com", entity.CreatedBy.Email)
 	assert.Equal(t, "Jack", entity.CreatedBy.Name)
 	assert.Equal(t, "O'Neill", entity.CreatedBy.Surname)
@@ -301,7 +301,7 @@ func TestRepositoryFindByName(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, entity)
 	require.NotNil(t, entity.CreatedBy)
-	assert.Equal(t, danielID, entity.CreatedBy.Id)
+	assert.Equal(t, danielID, entity.CreatedBy.ID)
 	assert.Equal(t, "Daniel", entity.CreatedBy.Name)
 	assert.Nil(t, entity.CreatedBy.Position)
 	require.Len(t, conn.queries, 1)
@@ -362,9 +362,9 @@ func TestRepositoryFindMany(t *testing.T) {
 	second := (*entities)[1]
 	require.NotNil(t, first.CreatedBy)
 	require.NotNil(t, second.CreatedBy)
-	assert.Equal(t, jackID, first.CreatedBy.Id)
+	assert.Equal(t, jackID, first.CreatedBy.ID)
 	assert.Equal(t, "Jack", first.CreatedBy.Name)
-	assert.Equal(t, danielID, second.CreatedBy.Id)
+	assert.Equal(t, danielID, second.CreatedBy.ID)
 	assert.Equal(t, "Daniel", second.CreatedBy.Name)
 
 	require.Len(t, conn.queries, 2)
@@ -401,12 +401,12 @@ func TestRepositoryByBook(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 
 	repo := CreateCategory(db)
-	entity, err := repo.ByBook(&book.Book{Id: bookID}, &catID)
+	entity, err := repo.ByBook(&book.Book{ID: bookID}, &catID)
 
 	require.NoError(t, err)
 	require.NotNil(t, entity)
 	require.NotNil(t, entity.CreatedBy)
-	assert.Equal(t, carterID, entity.CreatedBy.Id)
+	assert.Equal(t, carterID, entity.CreatedBy.ID)
 	assert.Equal(t, "Samantha", entity.CreatedBy.Name)
 	require.Len(t, conn.queries, 1)
 	assert.Contains(t, conn.queries[0], "JOIN users AS u ON u.id = c.created_by")
@@ -507,12 +507,12 @@ func TestRepositoryCreate(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NotNil(t, entity)
-			assert.NotEqual(t, uuid.Nil, entity.Id)
+			assert.NotEqual(t, uuid.Nil, entity.ID)
 			assert.Equal(t, tt.model.Name, entity.Name)
 			require.NotNil(t, entity.CreatedByID)
 			assert.Equal(t, jackID, *entity.CreatedByID)
 			require.NotNil(t, entity.CreatedBy)
-			assert.Equal(t, jackID, entity.CreatedBy.Id)
+			assert.Equal(t, jackID, entity.CreatedBy.ID)
 			assert.Equal(t, "jack.oneil@sgc.example.com", entity.CreatedBy.Email)
 			assert.Contains(t, conn.lastQuery, "INSERT INTO categories (id, name, description, color, icon, created_by, created_at)")
 			require.Len(t, conn.lastArgs, 7)
@@ -544,14 +544,14 @@ func TestRepositoryUpdate(t *testing.T) {
 		{
 			name: "Updates category fields with hydrated creator",
 			category: &Category{
-				Id:          catID,
+				ID:          catID,
 				Name:        "Tactical Gear",
 				Description: &desc,
 				Color:       &color,
 				Icon:        &icon,
 				CreatedByID: &jackID,
 				CreatedBy: &user.User{
-					Id:      jackID,
+					ID:      jackID,
 					Email:   "jack.oneil@sgc.example.com",
 					Name:    "Jack",
 					Surname: "O'Neill",
@@ -562,7 +562,7 @@ func TestRepositoryUpdate(t *testing.T) {
 		{
 			name: "Soft-deletes category via deleted_at",
 			category: &Category{
-				Id:        catID,
+				ID:        catID,
 				Name:      "Mission Supplies",
 				DeletedAt: &now,
 			},
@@ -570,7 +570,7 @@ func TestRepositoryUpdate(t *testing.T) {
 		{
 			name: "Returns database error on update failure",
 			category: &Category{
-				Id:   catID,
+				ID:   catID,
 				Name: "Mission Supplies",
 			},
 			execErr:   errors.New("database write error"),

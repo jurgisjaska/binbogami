@@ -68,8 +68,8 @@ func (m *mockSignupInvitationRepository) Find(id uuid.UUID) (*invitation.Invitat
 }
 
 func (m *mockSignupInvitationRepository) Update(inv *invitation.Invitation) error {
-	if m.invitations != nil && inv.Id != nil {
-		m.invitations[*inv.Id] = inv
+	if m.invitations != nil && inv.ID != nil {
+		m.invitations[*inv.ID] = inv
 	}
 	return nil
 }
@@ -100,11 +100,11 @@ func TestSignup(t *testing.T) {
 	// Existing user fixtures matching database/fixtures.sql
 	existingUsers := map[string]*user.User{
 		"tealc.of.chulak@sgc.example.com": {
-			Id:    uuid.MustParse("aff84550-b21f-11ee-8ac0-5ab75f0c1cab"),
+			ID:    uuid.MustParse("aff84550-b21f-11ee-8ac0-5ab75f0c1cab"),
 			Email: "tealc.of.chulak@sgc.example.com",
 		},
 		"janet.fraiser@sgc.example.com": {
-			Id:    janetUserID,
+			ID:    janetUserID,
 			Email: "janet.fraiser@sgc.example.com",
 		},
 	}
@@ -112,39 +112,39 @@ func TestSignup(t *testing.T) {
 	// Invitation fixtures matching database/fixtures.sql
 	invitationsMap := map[uuid.UUID]*invitation.Invitation{
 		hammondInvID: {
-			Id:        &hammondInvID,
+			ID:        &hammondInvID,
 			Email:     "george.hammond@sgc.example.com",
 			Role:      nil,
 			CreatedBy: &jackID,
-			UserId:    nil,
+			UserID:    nil,
 			CreatedAt: now,
 			ExpiredAt: exp2028,
 		},
 		harrimanInvID: {
-			Id:        &harrimanInvID,
+			ID:        &harrimanInvID,
 			Email:     "walter.harriman@sgc.example.com",
 			Role:      &roleEditor,
 			CreatedBy: &jackID,
-			UserId:    nil,
+			UserID:    nil,
 			CreatedAt: now,
 			ExpiredAt: exp2028,
 		},
 		bratacInvID: {
-			Id:        &bratacInvID,
+			ID:        &bratacInvID,
 			Email:     "bratac@sgc.example.com",
 			Role:      &roleEditor,
 			CreatedBy: &jackID,
-			UserId:    nil,
+			UserID:    nil,
 			CreatedAt: now,
 			OpenedAt:  &now,
 			ExpiredAt: exp2028,
 		},
 		kawalskyInvID: {
-			Id:        &kawalskyInvID,
+			ID:        &kawalskyInvID,
 			Email:     "charles.kawalsky@sgc.example.com",
 			Role:      &roleAdmin,
 			CreatedBy: &jackID,
-			UserId:    nil,
+			UserID:    nil,
 			CreatedAt: now,
 			DeletedAt: &now, // Deleted fixture
 			ExpiredAt: exp2028,
@@ -270,7 +270,7 @@ func TestSignup(t *testing.T) {
 			expectInBody:         []string{"success", "george.hammond@sgc.example.com"},
 			checkUserConfirmed:   true,
 			expectedAssignedRole: user.RoleDefault,
-			checkInvitationUser:  invitationsMap[hammondInvID].UserId,
+			checkInvitationUser:  invitationsMap[hammondInvID].UserID,
 			expectToken:          true,
 		},
 		{
@@ -281,7 +281,7 @@ func TestSignup(t *testing.T) {
 			expectInBody:         []string{"success", "walter.harriman@sgc.example.com"},
 			checkUserConfirmed:   true,
 			expectedAssignedRole: roleEditor,
-			checkInvitationUser:  invitationsMap[harrimanInvID].UserId,
+			checkInvitationUser:  invitationsMap[harrimanInvID].UserID,
 			expectToken:          true,
 		},
 		{
@@ -292,7 +292,7 @@ func TestSignup(t *testing.T) {
 			expectInBody:         []string{"success", "bratac@sgc.example.com"},
 			checkUserConfirmed:   true,
 			expectedAssignedRole: roleEditor,
-			checkInvitationUser:  invitationsMap[bratacInvID].UserId,
+			checkInvitationUser:  invitationsMap[bratacInvID].UserID,
 			expectToken:          true,
 		},
 	}
@@ -348,7 +348,7 @@ func TestSignup(t *testing.T) {
 					assert.Equal(t, *tt.expectedPosition, *createdUser.Position)
 				}
 				if tt.checkInvitationUser != nil {
-					assert.Equal(t, createdUser.Id, *tt.checkInvitationUser)
+					assert.Equal(t, createdUser.ID, *tt.checkInvitationUser)
 				}
 
 				var resp struct {

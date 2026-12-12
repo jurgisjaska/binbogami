@@ -104,7 +104,7 @@ func (h *Location) entries(c *echo.Context) error {
 	var entries *entry.Entries
 	var t int
 
-	entries, t, err = h.entryRepository.FindManyByLocation(entity.Id, request)
+	entries, t, err = h.entryRepository.FindManyByLocation(entity.ID, request)
 	if err != nil {
 		h.auditlog.Warn("location entries error: failed to find entries", "error", err.Error())
 		return c.JSON(http.StatusNotFound, api.Error(err.Error()))
@@ -144,7 +144,7 @@ func (h *Location) create(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, api.Error("failed to create location"))
 	}
 
-	h.auditlog.Info("location created", "location_id", entity.Id, "user_id", userID)
+	h.auditlog.Info("location created", "location_id", entity.ID, "user_id", userID)
 	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
 }
 
@@ -173,7 +173,7 @@ func (h *Location) update(c *echo.Context) error {
 		return c.JSON(http.StatusNotFound, api.Error("location not found"))
 	}
 
-	if existing, _ := h.repository.FindByName(request.Name); existing != nil && existing.Id != entity.Id {
+	if existing, _ := h.repository.FindByName(request.Name); existing != nil && existing.ID != entity.ID {
 		h.auditlog.Warn("location update error: location already exists", "name", request.Name, "location_id", id)
 		return c.JSON(http.StatusUnprocessableEntity, api.Error("location already exists"))
 	}
@@ -188,7 +188,7 @@ func (h *Location) update(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, api.Error("failed to update location"))
 	}
 
-	h.auditlog.Info("location updated", "location_id", entity.Id)
+	h.auditlog.Info("location updated", "location_id", entity.ID)
 	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
 }
 
@@ -212,7 +212,7 @@ func (h *Location) destroy(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, api.Error("failed to delete location"))
 	}
 
-	h.auditlog.Info("location deleted", "location_id", entity.Id)
+	h.auditlog.Info("location deleted", "location_id", entity.ID)
 	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
 }
 

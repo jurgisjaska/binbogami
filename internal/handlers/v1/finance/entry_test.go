@@ -66,7 +66,7 @@ func (m *mockEntryRepository) FindManyByBook(id uuid.UUID, request *api.Request)
 	}
 	var res entry.Entries
 	for _, e := range m.entries {
-		if e.DeletedAt != nil || e.BookId != id {
+		if e.DeletedAt != nil || e.BookID != id {
 			continue
 		}
 		res = append(res, *e)
@@ -80,7 +80,7 @@ func (m *mockEntryRepository) FindManyByCategory(id uuid.UUID, request *api.Requ
 	}
 	var res entry.Entries
 	for _, e := range m.entries {
-		if e.DeletedAt != nil || e.CategoryId != id {
+		if e.DeletedAt != nil || e.CategoryID != id {
 			continue
 		}
 		res = append(res, *e)
@@ -94,7 +94,7 @@ func (m *mockEntryRepository) FindManyByLocation(id uuid.UUID, request *api.Requ
 	}
 	var res entry.Entries
 	for _, e := range m.entries {
-		if e.DeletedAt != nil || e.LocationId != id {
+		if e.DeletedAt != nil || e.LocationID != id {
 			continue
 		}
 		res = append(res, *e)
@@ -109,7 +109,7 @@ func (m *mockEntryRepository) Create(e *models.Entry) (*entry.Entry, error) {
 	var createdBy *user.User
 	if e.CreatedBy != nil {
 		createdBy = &user.User{
-			Id:      *e.CreatedBy,
+			ID:      *e.CreatedBy,
 			Email:   "samantha.carter@sgc.example.com",
 			Name:    "Samantha",
 			Surname: "Carter",
@@ -117,24 +117,24 @@ func (m *mockEntryRepository) Create(e *models.Entry) (*entry.Entry, error) {
 		}
 	}
 	entity := &entry.Entry{
-		Id:          uuid.New(),
+		ID:          uuid.New(),
 		Amount:      e.Amount,
 		Description: e.Description,
-		BookId:      e.BookId,
+		BookID:      e.BookID,
 		Book: &book.Book{
-			Id:        e.BookId,
+			ID:        e.BookID,
 			Name:      "Year 2026",
 			CreatedAt: time.Now(),
 		},
-		CategoryId: e.CategoryId,
+		CategoryID: e.CategoryID,
 		Category: &category.Category{
-			Id:        e.CategoryId,
+			ID:        e.CategoryID,
 			Name:      "Mission Supplies",
 			CreatedAt: time.Now(),
 		},
-		LocationId: e.LocationId,
+		LocationID: e.LocationID,
 		Location: &location.Location{
-			Id:        e.LocationId,
+			ID:        e.LocationID,
 			Name:      "Cheyenne Mountain Complex",
 			CreatedAt: time.Now(),
 		},
@@ -145,7 +145,7 @@ func (m *mockEntryRepository) Create(e *models.Entry) (*entry.Entry, error) {
 	if m.entries == nil {
 		m.entries = map[uuid.UUID]*entry.Entry{}
 	}
-	m.entries[entity.Id] = entity
+	m.entries[entity.ID] = entity
 	m.lastCreated = entity
 	return entity, nil
 }
@@ -157,7 +157,7 @@ func (m *mockEntryRepository) Update(e *entry.Entry) error {
 	if m.entries == nil {
 		m.entries = map[uuid.UUID]*entry.Entry{}
 	}
-	m.entries[e.Id] = e
+	m.entries[e.ID] = e
 	m.lastUpdated = e
 	return nil
 }
@@ -165,7 +165,7 @@ func (m *mockEntryRepository) Update(e *entry.Entry) error {
 func withEntryAuthUser(userID uuid.UUID) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
-			v1.SetActiveUser(c, &user.User{Id: userID})
+			v1.SetActiveUser(c, &user.User{ID: userID})
 			return next(c)
 		}
 	}
@@ -184,7 +184,7 @@ func createEntryTestFixtures() map[uuid.UUID]*entry.Entry {
 	now := time.Now()
 	carterPos := "Major"
 	carter := &user.User{
-		Id:        carterID,
+		ID:        carterID,
 		Email:     "samantha.carter@sgc.example.com",
 		Name:      "Samantha",
 		Surname:   "Carter",
@@ -193,7 +193,7 @@ func createEntryTestFixtures() map[uuid.UUID]*entry.Entry {
 		CreatedAt: now,
 	}
 	tealc := &user.User{
-		Id:        tealcID,
+		ID:        tealcID,
 		Email:     "tealc.of.chulak@sgc.example.com",
 		Name:      "Teal'c",
 		Surname:   "Chulak",
@@ -202,27 +202,27 @@ func createEntryTestFixtures() map[uuid.UUID]*entry.Entry {
 	}
 
 	bk := &book.Book{
-		Id:        bookID,
+		ID:        bookID,
 		Name:      "Year 2026",
 		CreatedAt: now,
 	}
 	cat1 := &category.Category{
-		Id:        cat1ID,
+		ID:        cat1ID,
 		Name:      "Artifact Research",
 		CreatedAt: now,
 	}
 	cat2 := &category.Category{
-		Id:        cat2ID,
+		ID:        cat2ID,
 		Name:      "Mess Hall Provisions",
 		CreatedAt: now,
 	}
 	loc1 := &location.Location{
-		Id:        loc1ID,
+		ID:        loc1ID,
 		Name:      "Gate Room (Sub-Level 28)",
 		CreatedAt: now,
 	}
 	loc2 := &location.Location{
-		Id:        loc2ID,
+		ID:        loc2ID,
 		Name:      "Beta Site",
 		CreatedAt: now,
 	}
@@ -237,42 +237,42 @@ func createEntryTestFixtures() map[uuid.UUID]*entry.Entry {
 
 	return map[uuid.UUID]*entry.Entry{
 		entry1ID: {
-			Id:          entry1ID,
+			ID:          entry1ID,
 			Amount:      9600.42,
 			Description: &desc1,
-			BookId:      bookID,
+			BookID:      bookID,
 			Book:        bk,
-			CategoryId:  cat1ID,
+			CategoryID:  cat1ID,
 			Category:    cat1,
-			LocationId:  loc1ID,
+			LocationID:  loc1ID,
 			Location:    loc1,
 			CreatedByID: &carterID,
 			CreatedBy:   carter,
 			CreatedAt:   now,
 		},
 		entry2ID: {
-			Id:          entry2ID,
+			ID:          entry2ID,
 			Amount:      399.54,
 			Description: &desc2,
-			BookId:      bookID,
+			BookID:      bookID,
 			Book:        bk,
-			CategoryId:  cat2ID,
+			CategoryID:  cat2ID,
 			Category:    cat2,
-			LocationId:  loc2ID,
+			LocationID:  loc2ID,
 			Location:    loc2,
 			CreatedByID: &tealcID,
 			CreatedBy:   tealc,
 			CreatedAt:   now,
 		},
 		entryDeletedID: {
-			Id:          entryDeletedID,
+			ID:          entryDeletedID,
 			Amount:      2353.31,
 			Description: &descDeleted,
-			BookId:      bookID,
+			BookID:      bookID,
 			Book:        bk,
-			CategoryId:  cat1ID,
+			CategoryID:  cat1ID,
 			Category:    cat1,
-			LocationId:  loc1ID,
+			LocationID:  loc1ID,
 			Location:    loc1,
 			CreatedByID: &carterID,
 			CreatedBy:   carter,
@@ -291,7 +291,7 @@ func createEntryFixturesWithClosedAndDeletedBooks() map[uuid.UUID]*entry.Entry {
 	loc1ID := uuid.MustParse("e0000000-0000-4000-8000-000000000002")
 	now := time.Now()
 	carter := &user.User{
-		Id:        carterID,
+		ID:        carterID,
 		Email:     "samantha.carter@sgc.example.com",
 		Name:      "Samantha",
 		Surname:   "Carter",
@@ -302,12 +302,12 @@ func createEntryFixturesWithClosedAndDeletedBooks() map[uuid.UUID]*entry.Entry {
 	closedDesc := "Archived 2025 iris telemetry calibration"
 	closedEntryID := uuid.MustParse("10000000-0000-4000-8000-000000000091")
 	fixtures[closedEntryID] = &entry.Entry{
-		Id:          closedEntryID,
+		ID:          closedEntryID,
 		Amount:      1250.00,
 		Description: &closedDesc,
-		BookId:      closedBookID,
-		CategoryId:  cat1ID,
-		LocationId:  loc1ID,
+		BookID:      closedBookID,
+		CategoryID:  cat1ID,
+		LocationID:  loc1ID,
 		CreatedByID: &carterID,
 		CreatedBy:   carter,
 		CreatedAt:   now,
@@ -316,12 +316,12 @@ func createEntryFixturesWithClosedAndDeletedBooks() map[uuid.UUID]*entry.Entry {
 	deletedBookDesc := "Entry in soft-deleted book"
 	deletedBookEntryID := uuid.MustParse("10000000-0000-4000-8000-000000000092")
 	fixtures[deletedBookEntryID] = &entry.Entry{
-		Id:          deletedBookEntryID,
+		ID:          deletedBookEntryID,
 		Amount:      450.00,
 		Description: &deletedBookDesc,
-		BookId:      deletedBookID,
-		CategoryId:  cat1ID,
-		LocationId:  loc1ID,
+		BookID:      deletedBookID,
+		CategoryID:  cat1ID,
+		LocationID:  loc1ID,
 		CreatedByID: &carterID,
 		CreatedBy:   carter,
 		CreatedAt:   now,
@@ -492,15 +492,15 @@ func TestEntryCreate(t *testing.T) {
 				require.NotNil(t, repo.lastCreated)
 				assert.Equal(t, 4143.56, repo.lastCreated.Amount)
 				require.NotNil(t, repo.lastCreated.Book)
-				assert.Equal(t, uuid.MustParse(openBookID), repo.lastCreated.Book.Id)
+				assert.Equal(t, uuid.MustParse(openBookID), repo.lastCreated.Book.ID)
 				require.NotNil(t, repo.lastCreated.Category)
-				assert.Equal(t, uuid.MustParse(activeCatID), repo.lastCreated.Category.Id)
+				assert.Equal(t, uuid.MustParse(activeCatID), repo.lastCreated.Category.ID)
 				require.NotNil(t, repo.lastCreated.Location)
-				assert.Equal(t, uuid.MustParse(activeLocID), repo.lastCreated.Location.Id)
+				assert.Equal(t, uuid.MustParse(activeLocID), repo.lastCreated.Location.ID)
 				require.NotNil(t, repo.lastCreated.CreatedByID)
 				assert.Equal(t, carterID, *repo.lastCreated.CreatedByID)
 				require.NotNil(t, repo.lastCreated.CreatedBy)
-				assert.Equal(t, carterID, repo.lastCreated.CreatedBy.Id)
+				assert.Equal(t, carterID, repo.lastCreated.CreatedBy.ID)
 			},
 		},
 		{
@@ -786,11 +786,11 @@ func TestEntryUpdate(t *testing.T) {
 				require.NotNil(t, repo.lastUpdated.Book)
 				assert.Equal(t, "Year 2026", repo.lastUpdated.Book.Name)
 				assert.Nil(t, repo.lastUpdated.Book.CreatedBy)
-				assert.Equal(t, uuid.MustParse(activeCatID), repo.lastUpdated.CategoryId)
+				assert.Equal(t, uuid.MustParse(activeCatID), repo.lastUpdated.CategoryID)
 				require.NotNil(t, repo.lastUpdated.Category)
 				assert.Equal(t, "Mission Supplies", repo.lastUpdated.Category.Name)
 				assert.Nil(t, repo.lastUpdated.Category.CreatedBy)
-				assert.Equal(t, uuid.MustParse(activeLocID), repo.lastUpdated.LocationId)
+				assert.Equal(t, uuid.MustParse(activeLocID), repo.lastUpdated.LocationID)
 				require.NotNil(t, repo.lastUpdated.Location)
 				assert.Equal(t, "Cheyenne Mountain Complex", repo.lastUpdated.Location.Name)
 				assert.Nil(t, repo.lastUpdated.Location.CreatedBy)
@@ -809,7 +809,7 @@ func TestEntryUpdate(t *testing.T) {
 			expectInBody:   []string{entry1ID, `"book":{"id":"` + otherOpenBookID + `"`, "Year 2026 - Off-World Trade", "-512.25"},
 			verifyUpdated: func(t *testing.T, repo *mockEntryRepository) {
 				require.NotNil(t, repo.lastUpdated)
-				assert.Equal(t, uuid.MustParse(otherOpenBookID), repo.lastUpdated.BookId)
+				assert.Equal(t, uuid.MustParse(otherOpenBookID), repo.lastUpdated.BookID)
 				require.NotNil(t, repo.lastUpdated.Book)
 				assert.Equal(t, "Year 2026 - Off-World Trade & Barter", repo.lastUpdated.Book.Name)
 				assert.Nil(t, repo.lastUpdated.Book.CreatedBy)

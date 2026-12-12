@@ -111,7 +111,7 @@ func TestRepositoryCreate(t *testing.T) {
 		{
 			name: "Persists user with position set",
 			user: &User{
-				Id:          uuid.MustParse("05e7257a-b21c-11ee-9a7a-5ab75f0c1cab"),
+				ID:          uuid.MustParse("05e7257a-b21c-11ee-9a7a-5ab75f0c1cab"),
 				Email:       "george.hammond@sgc.example.com",
 				Name:        "George",
 				Surname:     "Hammond",
@@ -127,7 +127,7 @@ func TestRepositoryCreate(t *testing.T) {
 		{
 			name: "Persists user with nil position",
 			user: &User{
-				Id:        uuid.MustParse("2b63b228-b21c-11ee-9a7a-5ab75f0c1cab"),
+				ID:        uuid.MustParse("2b63b228-b21c-11ee-9a7a-5ab75f0c1cab"),
 				Email:     "daniel.jackson@sgc.example.com",
 				Name:      "Daniel",
 				Surname:   "Jackson",
@@ -142,7 +142,7 @@ func TestRepositoryCreate(t *testing.T) {
 		{
 			name: "Returns database error",
 			user: &User{
-				Id:        uuid.MustParse("aff84550-b21f-11ee-8ac0-5ab75f0c1cab"),
+				ID:        uuid.MustParse("aff84550-b21f-11ee-8ac0-5ab75f0c1cab"),
 				Email:     "tealc.of.chulak@sgc.example.com",
 				Name:      "Teal'c",
 				Surname:   "Chulak",
@@ -251,7 +251,7 @@ func TestRepositoryFind(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NotNil(t, entity)
-			assert.Equal(t, jackID, entity.Id)
+			assert.Equal(t, jackID, entity.ID)
 			assert.Equal(t, "jack.oneil@sgc.example.com", entity.Email)
 			assert.Equal(t, "Jack", entity.Name)
 			require.NotNil(t, entity.Position)

@@ -17,7 +17,7 @@ const (
 // Claims returns the JWT claims from the Echo context, or an error if missing or invalid.
 func Claims(c *echo.Context) (*token.Claims, error) {
 	claims := token.FromContext(c)
-	if claims == nil || claims.Id == nil {
+	if claims == nil || claims.ID == nil {
 		return nil, errors.New(ErrorToken)
 	}
 
@@ -28,7 +28,7 @@ func Claims(c *echo.Context) (*token.Claims, error) {
 // It prefers the active user cached by UserActive middleware and falls back to JWT claims.
 func UserID(c *echo.Context) (uuid.UUID, error) {
 	if active := middleware.ActiveUserFromContext(c); active != nil {
-		return active.Id, nil
+		return active.ID, nil
 	}
 
 	claims, err := Claims(c)
@@ -36,7 +36,7 @@ func UserID(c *echo.Context) (uuid.UUID, error) {
 		return uuid.Nil, err
 	}
 
-	return *claims.Id, nil
+	return *claims.ID, nil
 }
 
 // CurrentUser returns the authenticated active user.
@@ -55,7 +55,7 @@ func CurrentUser(r u.UserRepository, c *echo.Context) (*u.User, error) {
 		return nil, errors.New(ErrorToken)
 	}
 
-	return r.FindActive(*claims.Id)
+	return r.FindActive(*claims.ID)
 }
 
 // SetActiveUser stores an authenticated user on the Echo context.

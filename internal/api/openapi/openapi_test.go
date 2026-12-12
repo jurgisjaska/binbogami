@@ -54,6 +54,10 @@ func TestEmbeddedSpecsValid(t *testing.T) {
 			name: "auth service spec is valid OpenAPI 3.0.3",
 			file: string(openapi.Auth),
 		},
+		{
+			name: "receipt service spec is valid OpenAPI 3.0.3",
+			file: string(openapi.Receipt),
+		},
 	}
 
 	for _, tt := range tests {
@@ -65,44 +69,60 @@ func TestEmbeddedSpecsValid(t *testing.T) {
 }
 
 func TestRegister(t *testing.T) {
-	t.Run("serves service spec and common components spec", func(t *testing.T) {
-		e := echo.New()
-		require.NoError(t, openapi.Register(e, openapi.Auth))
+	specs := []struct {
+		name string
+		spec openapi.Spec
+	}{
+		{
+			name: "auth service spec",
+			spec: openapi.Auth,
+		},
+		{
+			name: "receipt service spec",
+			spec: openapi.Receipt,
+		},
+	}
 
-		wantAuth, err := openapi.Files.ReadFile(string(openapi.Auth))
-		require.NoError(t, err)
-		wantCommon, err := openapi.Files.ReadFile(openapi.CommonSpec)
-		require.NoError(t, err)
+	for _, sc := range specs {
+		t.Run("serves "+sc.name+" and common components spec", func(t *testing.T) {
+			e := echo.New()
+			require.NoError(t, openapi.Register(e, sc.spec))
 
-		tests := []struct {
-			name     string
-			path     string
-			wantBody []byte
-		}{
-			{
-				name:     "GET /openapi.yaml returns auth.yaml",
-				path:     "/openapi.yaml",
-				wantBody: wantAuth,
-			},
-			{
-				name:     "GET /common.yaml returns common.yaml",
-				path:     "/common.yaml",
-				wantBody: wantCommon,
-			},
-		}
+			wantSpec, err := openapi.Files.ReadFile(string(sc.spec))
+			require.NoError(t, err)
+			wantCommon, err := openapi.Files.ReadFile(openapi.CommonSpec)
+			require.NoError(t, err)
 
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				req := httptest.NewRequest(http.MethodGet, tt.path, nil)
-				rec := httptest.NewRecorder()
-				e.ServeHTTP(rec, req)
+			tests := []struct {
+				name     string
+				path     string
+				wantBody []byte
+			}{
+				{
+					name:     "GET /openapi.yaml returns " + string(sc.spec),
+					path:     "/openapi.yaml",
+					wantBody: wantSpec,
+				},
+				{
+					name:     "GET /common.yaml returns common.yaml",
+					path:     "/common.yaml",
+					wantBody: wantCommon,
+				},
+			}
 
-				assert.Equal(t, http.StatusOK, rec.Code)
-				assert.Equal(t, openapi.ContentTypeYAML, rec.Header().Get(echo.HeaderContentType))
-				assert.Equal(t, tt.wantBody, rec.Body.Bytes())
-			})
-		}
-	})
+			for _, tt := range tests {
+				t.Run(tt.name, func(t *testing.T) {
+					req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+					rec := httptest.NewRecorder()
+					e.ServeHTTP(rec, req)
+
+					assert.Equal(t, http.StatusOK, rec.Code)
+					assert.Equal(t, openapi.ContentTypeYAML, rec.Header().Get(echo.HeaderContentType))
+					assert.Equal(t, tt.wantBody, rec.Body.Bytes())
+				})
+			}
+		})
+	}
 
 	t.Run("returns error for unknown spec", func(t *testing.T) {
 		e := echo.New()

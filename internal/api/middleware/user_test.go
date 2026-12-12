@@ -50,7 +50,7 @@ func (m *mockUserRepository) UpdatePassword(u *user.User) error { return nil }
 
 func TestUserActive(t *testing.T) {
 	now := time.Now()
-	userId := uuid.New()
+	userID := uuid.New()
 
 	tests := []struct {
 		name           string
@@ -63,12 +63,12 @@ func TestUserActive(t *testing.T) {
 		{
 			name: "valid active user",
 			tokenSetup: func(c *echo.Context) {
-				claims := &token.Claims{Id: &userId}
+				claims := &token.Claims{ID: &userID}
 				tkn := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 				c.Set("user", tkn)
 			},
 			mockUser: &user.User{
-				Id:          userId,
+				ID:          userID,
 				Email:       "test@example.com",
 				ConfirmedAt: &now,
 				DeletedAt:   nil,
@@ -79,12 +79,12 @@ func TestUserActive(t *testing.T) {
 		{
 			name: "unconfirmed user",
 			tokenSetup: func(c *echo.Context) {
-				claims := &token.Claims{Id: &userId}
+				claims := &token.Claims{ID: &userID}
 				tkn := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 				c.Set("user", tkn)
 			},
 			mockUser: &user.User{
-				Id:          userId,
+				ID:          userID,
 				Email:       "unconfirmed@example.com",
 				ConfirmedAt: nil,
 				DeletedAt:   nil,
@@ -95,12 +95,12 @@ func TestUserActive(t *testing.T) {
 		{
 			name: "deleted user",
 			tokenSetup: func(c *echo.Context) {
-				claims := &token.Claims{Id: &userId}
+				claims := &token.Claims{ID: &userID}
 				tkn := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 				c.Set("user", tkn)
 			},
 			mockUser: &user.User{
-				Id:          userId,
+				ID:          userID,
 				Email:       "deleted@example.com",
 				ConfirmedAt: &now,
 				DeletedAt:   &now,
@@ -111,7 +111,7 @@ func TestUserActive(t *testing.T) {
 		{
 			name: "user not found in repository",
 			tokenSetup: func(c *echo.Context) {
-				claims := &token.Claims{Id: &userId}
+				claims := &token.Claims{ID: &userID}
 				tkn := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 				c.Set("user", tkn)
 			},
@@ -130,7 +130,7 @@ func TestUserActive(t *testing.T) {
 		{
 			name: "nil user ID in token claims",
 			tokenSetup: func(c *echo.Context) {
-				claims := &token.Claims{Id: nil}
+				claims := &token.Claims{ID: nil}
 				tkn := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 				c.Set("user", tkn)
 			},
@@ -181,7 +181,7 @@ func TestActiveUserFromContext(t *testing.T) {
 
 	assert.Nil(t, ActiveUserFromContext(c))
 
-	u := &user.User{Id: uuid.New(), Email: "jack.oneil@sgc.example.com"}
+	u := &user.User{ID: uuid.New(), Email: "jack.oneil@sgc.example.com"}
 	c.Set(ContextKeyActiveUser, u)
 	assert.Equal(t, u, ActiveUserFromContext(c))
 }

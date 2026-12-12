@@ -18,6 +18,7 @@ import (
 	receiptdb "github.com/jurgisjaska/binbogami/internal/database/receipt"
 	"github.com/jurgisjaska/binbogami/internal/database/user"
 	v1 "github.com/jurgisjaska/binbogami/internal/handlers/v1"
+	"github.com/jurgisjaska/binbogami/internal/service/storage"
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -65,8 +66,19 @@ func (m *mockReceiptRepository) Create(r *receiptdb.Receipt) error {
 	if m.receipts == nil {
 		m.receipts = map[uuid.UUID]*receiptdb.Receipt{}
 	}
+	if r.CreatedBy == nil && r.CreatedByID != uuid.Nil {
+		carterPos := "Major"
+		r.CreatedBy = &user.User{
+			ID:       r.CreatedByID,
+			Email:    "samantha.carter@sgc.example.com",
+			Name:     "Samantha",
+			Surname:  "Carter",
+			Position: &carterPos,
+			Role:     user.RoleAdmin,
+		}
+	}
 	copyEntity := *r
-	m.receipts[r.Id] = &copyEntity
+	m.receipts[r.ID] = &copyEntity
 	m.lastCreated = &copyEntity
 	return nil
 }
@@ -79,15 +91,19 @@ func (m *mockReceiptRepository) Update(r *receiptdb.Receipt) error {
 		m.receipts = map[uuid.UUID]*receiptdb.Receipt{}
 	}
 	copyEntity := *r
-	m.receipts[r.Id] = &copyEntity
+	m.receipts[r.ID] = &copyEntity
 	m.lastUpdated = &copyEntity
 	return nil
 }
 
 type mockStorage struct {
 	uploadErr       error
+	openErr         error
 	deleteErr       error
+	openBody        []byte
+	openContentType string
 	lastUploadKey   string
+	lastOpenKey     string
 	lastContentType string
 	lastUploadBody  []byte
 	deletedKeys     []string
@@ -108,6 +124,22 @@ func (m *mockStorage) Upload(_ context.Context, key string, body io.Reader, cont
 
 func (m *mockStorage) Download(_ context.Context, _ string) ([]byte, error) {
 	return m.lastUploadBody, nil
+}
+
+func (m *mockStorage) Open(_ context.Context, key string) (*storage.Object, error) {
+	m.lastOpenKey = key
+	if m.openErr != nil {
+		return nil, m.openErr
+	}
+	body := m.openBody
+	if body == nil {
+		body = m.lastUploadBody
+	}
+	return &storage.Object{
+		Body:          io.NopCloser(bytes.NewReader(body)),
+		ContentType:   m.openContentType,
+		ContentLength: int64(len(body)),
+	}, nil
 }
 
 func (m *mockStorage) Delete(_ context.Context, key string) error {
@@ -142,7 +174,7 @@ func (m *mockEnqueuer) Close() error { return nil }
 func withReceiptAuthUser(userID uuid.UUID) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
-			v1.SetActiveUser(c, &user.User{Id: userID})
+			v1.SetActiveUser(c, &user.User{ID: userID})
 			return next(c)
 		}
 	}
@@ -150,42 +182,64 @@ func withReceiptAuthUser(userID uuid.UUID) echo.MiddlewareFunc {
 
 func createReceiptTestFixtures() map[uuid.UUID]*receiptdb.Receipt {
 	carterID := uuid.MustParse("1adcdaf6-b21c-11ee-9a7a-5ab75f0c1cab")
+	tealcID := uuid.MustParse("aff84550-b21f-11ee-8ac0-5ab75f0c1cab")
 	now := time.Now()
+	carterPos := "Major"
+	carter := &user.User{
+		ID:        carterID,
+		Email:     "samantha.carter@sgc.example.com",
+		Name:      "Samantha",
+		Surname:   "Carter",
+		Position:  &carterPos,
+		Role:      user.RoleAdmin,
+		CreatedAt: now,
+	}
+	tealc := &user.User{
+		ID:        tealcID,
+		Email:     "tealc.of.chulak@sgc.example.com",
+		Name:      "Teal'c",
+		Surname:   "Chulak",
+		Role:      user.RoleDefault,
+		CreatedAt: now,
+	}
 	id1 := uuid.MustParse("a0000000-0000-4000-8000-000000000009")
 	id2 := uuid.MustParse("a0000000-0000-4000-8000-00000000000a")
 	deletedID := uuid.MustParse("a0000000-0000-4000-8000-00000000000f")
 
 	return map[uuid.UUID]*receiptdb.Receipt{
 		id1: {
-			Id:        id1,
-			FilePath:  "receipts/2026/03/kgg6_dialer_parts_invoice.png",
-			FileName:  "kgg6_dialer_parts_invoice.png",
-			MimeType:  "image/png",
-			Processor: receiptdb.ProcessorOCR,
-			Status:    receiptdb.StatusPending,
-			CreatedBy: carterID,
-			CreatedAt: now,
+			ID:          id1,
+			FilePath:    "receipts/2026/03/kgg6_dialer_parts_invoice.png",
+			FileName:    "kgg6_dialer_parts_invoice.png",
+			MimeType:    "image/png",
+			Processor:   receiptdb.ProcessorOCR,
+			Status:      receiptdb.StatusPending,
+			CreatedByID: carterID,
+			CreatedBy:   carter,
+			CreatedAt:   now,
 		},
 		id2: {
-			Id:        id2,
-			FilePath:  "receipts/2026/03/iris_blade_second_replacement.pdf",
-			FileName:  "iris_blade_second_replacement.pdf",
-			MimeType:  "application/pdf",
-			Processor: receiptdb.ProcessorAI,
-			Status:    receiptdb.StatusProcessing,
-			CreatedBy: carterID,
-			CreatedAt: now,
+			ID:          id2,
+			FilePath:    "receipts/2026/03/iris_blade_second_replacement.pdf",
+			FileName:    "iris_blade_second_replacement.pdf",
+			MimeType:    "application/pdf",
+			Processor:   receiptdb.ProcessorAI,
+			Status:      receiptdb.StatusProcessing,
+			CreatedByID: tealcID,
+			CreatedBy:   tealc,
+			CreatedAt:   now,
 		},
 		deletedID: {
-			Id:        deletedID,
-			FilePath:  "receipts/2026/01/archived_nid_invoice.jpg",
-			FileName:  "archived_nid_invoice.jpg",
-			MimeType:  "image/jpeg",
-			Processor: receiptdb.ProcessorOCR,
-			Status:    receiptdb.StatusDone,
-			CreatedBy: carterID,
-			CreatedAt: now,
-			DeletedAt: &now,
+			ID:          deletedID,
+			FilePath:    "receipts/2026/01/archived_nid_invoice.jpg",
+			FileName:    "archived_nid_invoice.jpg",
+			MimeType:    "image/jpeg",
+			Processor:   receiptdb.ProcessorOCR,
+			Status:      receiptdb.StatusDone,
+			CreatedByID: carterID,
+			CreatedBy:   carter,
+			CreatedAt:   now,
+			DeletedAt:   &now,
 		},
 	}
 }
@@ -231,11 +285,17 @@ func TestReceiptIndex(t *testing.T) {
 		notInBody      []string
 	}{
 		{
-			name:           "Returns active receipts",
+			name:           "Returns active receipts with hydrated creators",
 			mockRepo:       &mockReceiptRepository{receipts: createReceiptTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"kgg6_dialer_parts_invoice.png", "iris_blade_second_replacement.pdf"},
-			notInBody:      []string{"archived_nid_invoice.jpg"},
+			expectInBody: []string{
+				"kgg6_dialer_parts_invoice.png",
+				"iris_blade_second_replacement.pdf",
+				`"created_by":{"id":"1adcdaf6-b21c-11ee-9a7a-5ab75f0c1cab"`,
+				`"email":"samantha.carter@sgc.example.com"`,
+				`"email":"tealc.of.chulak@sgc.example.com"`,
+			},
+			notInBody: []string{"archived_nid_invoice.jpg"},
 		},
 		{
 			name:           "Database error returns 500",
@@ -282,11 +342,16 @@ func TestReceiptShow(t *testing.T) {
 		expectInBody   []string
 	}{
 		{
-			name:           "Shows existing active receipt",
+			name:           "Shows existing active receipt with hydrated creator",
 			targetURL:      "/v1/receipts/a0000000-0000-4000-8000-000000000009",
 			mockRepo:       &mockReceiptRepository{receipts: createReceiptTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"a0000000-0000-4000-8000-000000000009", "kgg6_dialer_parts_invoice.png"},
+			expectInBody: []string{
+				"a0000000-0000-4000-8000-000000000009",
+				"kgg6_dialer_parts_invoice.png",
+				`"created_by":{"id":"1adcdaf6-b21c-11ee-9a7a-5ab75f0c1cab"`,
+				`"email":"samantha.carter@sgc.example.com"`,
+			},
 		},
 		{
 			name:           "Invalid UUID returns 400",
@@ -334,6 +399,142 @@ func TestReceiptShow(t *testing.T) {
 	}
 }
 
+func TestReceiptFile(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	pngID := "a0000000-0000-4000-8000-000000000009"
+	pdfID := "a0000000-0000-4000-8000-00000000000a"
+	deletedID := "a0000000-0000-4000-8000-00000000000f"
+
+	tests := []struct {
+		name               string
+		targetURL          string
+		mockRepo           *mockReceiptRepository
+		mockStore          storage.Storage
+		expectedStatus     int
+		expectedBody       []byte
+		expectedType       string
+		expectedDispo      string
+		expectedOpenKey    string
+		expectErrorContain string
+	}{
+		{
+			name:            "Streams PNG receipt inline with security and cache headers",
+			targetURL:       "/v1/receipts/" + pngID + "/file",
+			mockRepo:        &mockReceiptRepository{receipts: createReceiptTestFixtures()},
+			mockStore:       &mockStorage{openBody: samplePNG, openContentType: "image/png"},
+			expectedStatus:  http.StatusOK,
+			expectedBody:    samplePNG,
+			expectedType:    "image/png",
+			expectedDispo:   "inline; filename=kgg6_dialer_parts_invoice.png",
+			expectedOpenKey: "receipts/2026/03/kgg6_dialer_parts_invoice.png",
+		},
+		{
+			name:            "Streams PDF receipt as attachment when download=true",
+			targetURL:       "/v1/receipts/" + pdfID + "/file?download=true",
+			mockRepo:        &mockReceiptRepository{receipts: createReceiptTestFixtures()},
+			mockStore:       &mockStorage{openBody: samplePDF, openContentType: "application/pdf"},
+			expectedStatus:  http.StatusOK,
+			expectedBody:    samplePDF,
+			expectedType:    "application/pdf",
+			expectedDispo:   "attachment; filename=iris_blade_second_replacement.pdf",
+			expectedOpenKey: "receipts/2026/03/iris_blade_second_replacement.pdf",
+		},
+		{
+			name:            "Streams PDF receipt as attachment when download=1",
+			targetURL:       "/v1/receipts/" + pdfID + "/file?download=1",
+			mockRepo:        &mockReceiptRepository{receipts: createReceiptTestFixtures()},
+			mockStore:       &mockStorage{openBody: samplePDF},
+			expectedStatus:  http.StatusOK,
+			expectedBody:    samplePDF,
+			expectedType:    "application/pdf",
+			expectedDispo:   "attachment; filename=iris_blade_second_replacement.pdf",
+			expectedOpenKey: "receipts/2026/03/iris_blade_second_replacement.pdf",
+		},
+		{
+			name:               "Invalid UUID returns 400",
+			targetURL:          "/v1/receipts/not-a-uuid/file",
+			mockRepo:           &mockReceiptRepository{receipts: createReceiptTestFixtures()},
+			mockStore:          &mockStorage{},
+			expectedStatus:     http.StatusBadRequest,
+			expectErrorContain: "incorrect receipt",
+		},
+		{
+			name:               "Deleted receipt returns 404",
+			targetURL:          "/v1/receipts/" + deletedID + "/file",
+			mockRepo:           &mockReceiptRepository{receipts: createReceiptTestFixtures()},
+			mockStore:          &mockStorage{},
+			expectedStatus:     http.StatusNotFound,
+			expectErrorContain: "receipt not found",
+		},
+		{
+			name:               "Missing receipt returns 404",
+			targetURL:          "/v1/receipts/00000000-0000-0000-0000-000000000000/file",
+			mockRepo:           &mockReceiptRepository{receipts: createReceiptTestFixtures()},
+			mockStore:          &mockStorage{},
+			expectedStatus:     http.StatusNotFound,
+			expectErrorContain: "receipt not found",
+		},
+		{
+			name:               "Missing object in storage returns 404",
+			targetURL:          "/v1/receipts/" + pngID + "/file",
+			mockRepo:           &mockReceiptRepository{receipts: createReceiptTestFixtures()},
+			mockStore:          &mockStorage{openErr: storage.ErrNotFound},
+			expectedStatus:     http.StatusNotFound,
+			expectErrorContain: "receipt file not found",
+		},
+		{
+			name:               "Storage failure returns 500",
+			targetURL:          "/v1/receipts/" + pngID + "/file",
+			mockRepo:           &mockReceiptRepository{receipts: createReceiptTestFixtures()},
+			mockStore:          &mockStorage{openErr: errors.New("seaweedfs offline")},
+			expectedStatus:     http.StatusInternalServerError,
+			expectErrorContain: "failed to retrieve receipt file",
+		},
+		{
+			name:               "Nil storage returns 500",
+			targetURL:          "/v1/receipts/" + pngID + "/file",
+			mockRepo:           &mockReceiptRepository{receipts: createReceiptTestFixtures()},
+			mockStore:          nil,
+			expectedStatus:     http.StatusInternalServerError,
+			expectErrorContain: "failed to retrieve receipt file",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := echo.New()
+			g := e.Group("/v1")
+			h := &Receipt{
+				echo:       g,
+				repository: tt.mockRepo,
+				storage:    tt.mockStore,
+				auditlog:   logger,
+			}
+			g.GET("/receipts/:id/file", h.file)
+
+			req := httptest.NewRequest(http.MethodGet, tt.targetURL, nil)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.expectedStatus, rec.Code)
+			if tt.expectErrorContain != "" {
+				assert.Contains(t, rec.Body.String(), tt.expectErrorContain)
+				return
+			}
+
+			assert.Equal(t, tt.expectedBody, rec.Body.Bytes())
+			assert.Equal(t, tt.expectedType, rec.Header().Get(echo.HeaderContentType))
+			assert.Equal(t, tt.expectedDispo, rec.Header().Get(echo.HeaderContentDisposition))
+			assert.Equal(t, "nosniff", rec.Header().Get(echo.HeaderXContentTypeOptions))
+			assert.Equal(t, "private, max-age=3600", rec.Header().Get(echo.HeaderCacheControl))
+			assert.Equal(t, len(tt.expectedBody), rec.Body.Len())
+			if ms, ok := tt.mockStore.(*mockStorage); ok {
+				assert.Equal(t, tt.expectedOpenKey, ms.lastOpenKey)
+			}
+		})
+	}
+}
+
 func TestReceiptCreate(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	carterID := uuid.MustParse("1adcdaf6-b21c-11ee-9a7a-5ab75f0c1cab")
@@ -364,9 +565,17 @@ func TestReceiptCreate(t *testing.T) {
 			mockStore:      &mockStorage{},
 			mockQueue:      &mockEnqueuer{},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{"sg1_expense_report.png", "image/png", carterID.String()},
+			expectInBody: []string{
+				"sg1_expense_report.png",
+				"image/png",
+				`"created_by":{"id":"` + carterID.String() + `"`,
+				`"email":"samantha.carter@sgc.example.com"`,
+			},
 			verify: func(t *testing.T, repo *mockReceiptRepository, store *mockStorage, q *mockEnqueuer) {
 				require.NotNil(t, repo.lastCreated)
+				assert.Equal(t, carterID, repo.lastCreated.CreatedByID)
+				require.NotNil(t, repo.lastCreated.CreatedBy)
+				assert.Equal(t, carterID, repo.lastCreated.CreatedBy.ID)
 				assert.Equal(t, receiptdb.ProcessorOCR, repo.lastCreated.Processor)
 				assert.Equal(t, receiptdb.StatusPending, repo.lastCreated.Status)
 				assert.Equal(t, "image/png", store.lastContentType)
@@ -374,7 +583,7 @@ func TestReceiptCreate(t *testing.T) {
 				assert.Equal(t, 1, q.enqueueCalls)
 				assert.Equal(t, 1, q.ocrCalls)
 				assert.Equal(t, 0, q.aiCalls)
-				assert.Equal(t, repo.lastCreated.Id, q.lastReceiptID)
+				assert.Equal(t, repo.lastCreated.ID, q.lastReceiptID)
 			},
 		},
 		{
@@ -397,7 +606,7 @@ func TestReceiptCreate(t *testing.T) {
 				assert.Equal(t, 1, q.enqueueCalls)
 				assert.Equal(t, 0, q.ocrCalls)
 				assert.Equal(t, 1, q.aiCalls)
-				assert.Equal(t, repo.lastCreated.Id, q.lastReceiptID)
+				assert.Equal(t, repo.lastCreated.ID, q.lastReceiptID)
 			},
 		},
 		{
@@ -418,7 +627,7 @@ func TestReceiptCreate(t *testing.T) {
 				assert.Equal(t, 1, q.enqueueCalls)
 				assert.Equal(t, 0, q.ocrCalls)
 				assert.Equal(t, 1, q.aiCalls)
-				assert.Equal(t, repo.lastCreated.Id, q.lastReceiptID)
+				assert.Equal(t, repo.lastCreated.ID, q.lastReceiptID)
 			},
 		},
 		{
@@ -512,7 +721,7 @@ func TestReceiptCreate(t *testing.T) {
 				assert.Equal(t, "application/pdf", store.lastContentType)
 				assert.True(t, strings.HasSuffix(store.lastUploadKey, ".pdf"))
 				assert.Equal(t, 1, q.enqueueCalls)
-				assert.Equal(t, repo.lastCreated.Id, q.lastReceiptID)
+				assert.Equal(t, repo.lastCreated.ID, q.lastReceiptID)
 			},
 		},
 		{
@@ -710,7 +919,11 @@ func TestReceiptDestroy(t *testing.T) {
 			targetURL:      "/v1/receipts/" + activeID,
 			mockRepo:       &mockReceiptRepository{receipts: createReceiptTestFixtures()},
 			expectedStatus: http.StatusOK,
-			expectInBody:   []string{activeID, "kgg6_dialer_parts_invoice.png"},
+			expectInBody: []string{
+				activeID,
+				"kgg6_dialer_parts_invoice.png",
+				`"created_by":{"id":"1adcdaf6-b21c-11ee-9a7a-5ab75f0c1cab"`,
+			},
 			verifyDeleted: func(t *testing.T, repo *mockReceiptRepository) {
 				require.NotNil(t, repo.lastUpdated)
 				assert.NotNil(t, repo.lastUpdated.DeletedAt)

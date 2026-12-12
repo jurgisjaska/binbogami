@@ -1,0 +1,451 @@
+openapi: 3.0.3
+info:
+  title: Binbogami Receipt Service API
+  version: 1.0.0
+  description: Receipt upload, listing, inspection, binary file streaming, and soft-deletion endpoints.
+servers:
+  - url: http://binbogami:8105
+    description: Local Receipt service (default .env.example host)
+  - url: http://localhost:8105
+    description: Localhost Receipt service
+tags:
+  - name: Receipts
+    description: Receipt metadata management, file uploads, and file streaming
+security:
+  - BearerAuth: []
+
+paths:
+  /v1/receipts:
+    get:
+      tags:
+        - Receipts
+      summary: List active receipts
+      description: |
+        Retrieves paginated active (non-deleted) receipts with hydrated `created_by` user details.
+        Supports case-insensitive substring search by `file_name` and sorting by
+        `file_name`, `mime_type`, `processor`, `status`, `processed_at`, or `created_at`
+        (defaults to `created_at desc` when `sort` is omitted or unsupported).
+      operationId: listReceipts
+      parameters:
+        - $ref: './common.yaml#/components/parameters/PageParam'
+        - $ref: './common.yaml#/components/parameters/LimitParam'
+        - $ref: './common.yaml#/components/parameters/SortParam'
+        - $ref: './common.yaml#/components/parameters/OrderParam'
+        - $ref: './common.yaml#/components/parameters/SearchParam'
+      responses:
+        "200":
+          description: Paginated list of active receipts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptsSuccessResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error retrieving receipts.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+    post:
+      tags:
+        - Receipts
+      summary: Upload a receipt file
+      description: |
+        Accepts a multipart receipt image (`image/jpeg`, `image/png`, `image/webp`, `image/gif`, `image/bmp`)
+        or PDF (`application/pdf`) up to 20 MiB, stores it in S3-compatible object storage,
+        persists receipt metadata with a hydrated `created_by` user, and enqueues an asynchronous
+        OCR or AI extraction task for the background worker.
+      operationId: createReceipt
+      parameters:
+        - name: processor
+          in: query
+          required: false
+          description: Optional extraction engine (`ocr` or `ai`, case-insensitive). Overridden by the `processor` multipart form field when both are provided. Defaults to `ocr`.
+          schema:
+            $ref: '#/components/schemas/ReceiptProcessor'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CreateReceiptRequest'
+      responses:
+        "200":
+          description: Receipt uploaded, persisted, and enqueued for processing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptSuccessResponse'
+        "400":
+          description: Missing or unreadable multipart receipt file.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "413":
+          description: Uploaded file exceeds the 20 MiB maximum size limit.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "422":
+          description: Unsupported processor, empty file, or unsupported MIME type.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error during object storage upload, database persistence, or task enqueueing.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+  /v1/receipts/{id}:
+    get:
+      tags:
+        - Receipts
+      summary: Get a receipt by ID
+      description: Retrieves a single active (non-deleted) receipt by UUID with its hydrated `created_by` user.
+      operationId: getReceipt
+      parameters:
+        - $ref: '#/components/parameters/ReceiptIDParam'
+      responses:
+        "200":
+          description: Active receipt found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptSuccessResponse'
+        "400":
+          description: Invalid receipt UUID format.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "404":
+          description: Active receipt not found.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+    delete:
+      tags:
+        - Receipts
+      summary: Soft-delete a receipt
+      description: Soft-deletes an active receipt by setting `deleted_at` and returns the updated receipt record.
+      operationId: deleteReceipt
+      parameters:
+        - $ref: '#/components/parameters/ReceiptIDParam'
+      responses:
+        "200":
+          description: Receipt soft-deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptSuccessResponse'
+        "400":
+          description: Invalid receipt UUID format.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "404":
+          description: Active receipt not found.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error persisting the soft-delete.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+  /v1/receipts/{id}/file:
+    get:
+      tags:
+        - Receipts
+      summary: Stream receipt file content
+      description: |
+        Proxies and streams the stored receipt image or PDF directly from object storage.
+        Returns `Content-Disposition: inline` by default for browser previewing, or
+        `Content-Disposition: attachment` when `download=true` (or `download=1`) is supplied.
+      operationId: getReceiptFile
+      parameters:
+        - $ref: '#/components/parameters/ReceiptIDParam'
+        - name: download
+          in: query
+          required: false
+          description: "When `true` (or `1`), returns `Content-Disposition: attachment` instead of `inline`."
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Receipt binary content streamed from object storage.
+          headers:
+            Content-Disposition:
+              description: Inline or attachment disposition containing the sanitized filename.
+              schema:
+                type: string
+                example: inline; filename=kgg6_dialer_parts_invoice.png
+            X-Content-Type-Options:
+              description: Prevents browser MIME-type sniffing.
+              schema:
+                type: string
+                enum:
+                  - nosniff
+                example: nosniff
+            Cache-Control:
+              description: Private client caching policy for immutable receipt files.
+              schema:
+                type: string
+                example: private, max-age=3600
+            Content-Length:
+              description: Size of the streamed file in bytes, when reported by storage.
+              schema:
+                type: integer
+                format: int64
+                example: 48192
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/gif:
+              schema:
+                type: string
+                format: binary
+            image/bmp:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Invalid receipt UUID format.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "404":
+          description: Active receipt not found or stored file missing in object storage.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error retrieving the file from object storage.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      $ref: './common.yaml#/components/securitySchemes/BearerAuth'
+
+  parameters:
+    ReceiptIDParam:
+      name: id
+      in: path
+      required: true
+      description: Receipt UUID.
+      schema:
+        type: string
+        format: uuid
+        example: a0000000-0000-4000-8000-000000000009
+
+  schemas:
+    ReceiptProcessor:
+      type: string
+      description: Processing engine used to extract text from the receipt (`ocr` for Tesseract, `ai` for Gemini).
+      enum:
+        - ocr
+        - ai
+      default: ocr
+      example: ocr
+
+    ReceiptStatus:
+      type: integer
+      description: |
+        Processing status of the receipt:
+        - `0`: pending
+        - `1`: processing
+        - `2`: done
+        - `3`: failed
+      enum:
+        - 0
+        - 1
+        - 2
+        - 3
+      example: 0
+
+    CreateReceiptRequest:
+      type: object
+      required:
+        - file
+      properties:
+        file:
+          type: string
+          format: binary
+          description: Receipt image (`image/jpeg`, `image/png`, `image/webp`, `image/gif`, `image/bmp`) or PDF (`application/pdf`), max 20 MiB.
+        processor:
+          $ref: '#/components/schemas/ReceiptProcessor'
+
+    Receipt:
+      type: object
+      description: Stored receipt metadata, extraction status/output, and hydrated creator user.
+      required:
+        - id
+        - file_path
+        - file_name
+        - mime_type
+        - processor
+        - raw_data
+        - status
+        - error
+        - processed_at
+        - created_by
+        - created_at
+        - updated_at
+        - deleted_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: a0000000-0000-4000-8000-000000000009
+        file_path:
+          type: string
+          description: Internal object storage key for the uploaded receipt file.
+          example: receipts/2026/03/kgg6_dialer_parts_invoice.png
+        file_name:
+          type: string
+          maxLength: 255
+          description: Sanitized original filename of the uploaded receipt.
+          example: kgg6_dialer_parts_invoice.png
+        mime_type:
+          type: string
+          description: Detected MIME type of the receipt file.
+          example: image/png
+        processor:
+          $ref: '#/components/schemas/ReceiptProcessor'
+        raw_data:
+          type: string
+          nullable: true
+          description: Extracted raw text content once processing completes, or null while pending/failed.
+          example: null
+        status:
+          $ref: '#/components/schemas/ReceiptStatus'
+        error:
+          type: string
+          nullable: true
+          description: Processing or enqueue error message when `status` is `3` (failed).
+          example: null
+        processed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Timestamp when worker extraction finished or failed.
+          example: null
+        created_by:
+          $ref: './common.yaml#/components/schemas/User'
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-03-10T14:20:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+        deleted_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+
+    ReceiptSuccessResponse:
+      type: object
+      required:
+        - status
+        - data
+        - metadata
+      properties:
+        status:
+          type: string
+          enum:
+            - success
+          example: success
+        data:
+          $ref: '#/components/schemas/Receipt'
+        metadata:
+          $ref: './common.yaml#/components/schemas/ResponseMetadata'
+
+    ReceiptsSuccessResponse:
+      type: object
+      required:
+        - status
+        - data
+        - metadata
+      properties:
+        status:
+          type: string
+          enum:
+            - success
+          example: success
+        data:
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/Receipt'
+        metadata:
+          $ref: './common.yaml#/components/schemas/ResponseMetadata'

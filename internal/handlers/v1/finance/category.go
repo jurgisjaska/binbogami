@@ -104,7 +104,7 @@ func (h *Category) entries(c *echo.Context) error {
 	var entries *entry.Entries
 	var t int
 
-	entries, t, err = h.entryRepository.FindManyByCategory(entity.Id, request)
+	entries, t, err = h.entryRepository.FindManyByCategory(entity.ID, request)
 	if err != nil {
 		h.auditlog.Warn("category entries error: failed to find entries", "error", err.Error())
 		return c.JSON(http.StatusNotFound, api.Error(err.Error()))
@@ -144,7 +144,7 @@ func (h *Category) create(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, api.Error("failed to create category"))
 	}
 
-	h.auditlog.Info("category created", "category_id", entity.Id, "user_id", userID)
+	h.auditlog.Info("category created", "category_id", entity.ID, "user_id", userID)
 	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
 }
 
@@ -173,7 +173,7 @@ func (h *Category) update(c *echo.Context) error {
 		return c.JSON(http.StatusNotFound, api.Error("category not found"))
 	}
 
-	if existing, _ := h.repository.FindByName(request.Name); existing != nil && existing.Id != entity.Id {
+	if existing, _ := h.repository.FindByName(request.Name); existing != nil && existing.ID != entity.ID {
 		h.auditlog.Warn("category update error: category already exists", "name", request.Name, "category_id", id)
 		return c.JSON(http.StatusUnprocessableEntity, api.Error("category already exists"))
 	}
@@ -189,7 +189,7 @@ func (h *Category) update(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, api.Error("failed to update category"))
 	}
 
-	h.auditlog.Info("category updated", "category_id", entity.Id)
+	h.auditlog.Info("category updated", "category_id", entity.ID)
 	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
 }
 
@@ -213,7 +213,7 @@ func (h *Category) destroy(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, api.Error("failed to delete category"))
 	}
 
-	h.auditlog.Info("category deleted", "category_id", entity.Id)
+	h.auditlog.Info("category deleted", "category_id", entity.ID)
 	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
 }
 

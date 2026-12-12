@@ -111,7 +111,7 @@ func TestBookStruct(t *testing.T) {
 	desc := "The primary financial ledger for Stargate Command operations"
 	position := "Colonel"
 	creator := &user.User{
-		Id:        jackID,
+		ID:        jackID,
 		Email:     "jack.oneil@sgc.example.com",
 		Name:      "Jack",
 		Surname:   "O'Neill",
@@ -129,7 +129,7 @@ func TestBookStruct(t *testing.T) {
 		{
 			name: "Active Book with description and creator",
 			book: &Book{
-				Id:          id,
+				ID:          id,
 				Name:        "Year 2026",
 				Description: &desc,
 				CreatedByID: &jackID,
@@ -143,7 +143,7 @@ func TestBookStruct(t *testing.T) {
 		{
 			name: "Closed Book with closed timestamp",
 			book: &Book{
-				Id:          id,
+				ID:          id,
 				Name:        "Year 2025",
 				Description: &desc,
 				CreatedByID: &jackID,
@@ -157,7 +157,7 @@ func TestBookStruct(t *testing.T) {
 		{
 			name: "Soft-deleted Book without optional description",
 			book: &Book{
-				Id:          id,
+				ID:          id,
 				Name:        "Year 2025 deleted",
 				Description: nil,
 				CreatedByID: &jackID,
@@ -172,7 +172,7 @@ func TestBookStruct(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.NotEqual(t, uuid.Nil, tt.book.Id)
+			assert.NotEqual(t, uuid.Nil, tt.book.ID)
 			assert.NotEmpty(t, tt.book.Name)
 			assert.Equal(t, &jackID, tt.book.CreatedByID)
 			assert.Equal(t, creator, tt.book.CreatedBy)
@@ -301,12 +301,12 @@ func TestRepositoryFind(t *testing.T) {
 
 	require.NoError(t, err)
 	require.NotNil(t, entity)
-	assert.Equal(t, bookID, entity.Id)
+	assert.Equal(t, bookID, entity.ID)
 	assert.Equal(t, "Year 2026", entity.Name)
 	require.NotNil(t, entity.CreatedByID)
 	assert.Equal(t, jackID, *entity.CreatedByID)
 	require.NotNil(t, entity.CreatedBy)
-	assert.Equal(t, jackID, entity.CreatedBy.Id)
+	assert.Equal(t, jackID, entity.CreatedBy.ID)
 	assert.Equal(t, "jack.oneil@sgc.example.com", entity.CreatedBy.Email)
 	assert.Equal(t, "Jack", entity.CreatedBy.Name)
 	assert.Equal(t, "O'Neill", entity.CreatedBy.Surname)
@@ -346,7 +346,7 @@ func TestRepositoryFindByName(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, entity)
 	require.NotNil(t, entity.CreatedBy)
-	assert.Equal(t, tealcID, entity.CreatedBy.Id)
+	assert.Equal(t, tealcID, entity.CreatedBy.ID)
 	assert.Equal(t, "Teal'c", entity.CreatedBy.Name)
 	assert.Nil(t, entity.CreatedBy.Position)
 	require.Len(t, conn.queries, 1)
@@ -407,9 +407,9 @@ func TestRepositoryFindMany(t *testing.T) {
 	second := (*entities)[1]
 	require.NotNil(t, first.CreatedBy)
 	require.NotNil(t, second.CreatedBy)
-	assert.Equal(t, jackID, first.CreatedBy.Id)
+	assert.Equal(t, jackID, first.CreatedBy.ID)
 	assert.Equal(t, "Jack", first.CreatedBy.Name)
-	assert.Equal(t, tealcID, second.CreatedBy.Id)
+	assert.Equal(t, tealcID, second.CreatedBy.ID)
 	assert.Equal(t, "Teal'c", second.CreatedBy.Name)
 
 	require.Len(t, conn.queries, 2)
@@ -506,12 +506,12 @@ func TestRepositoryCreate(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NotNil(t, entity)
-			assert.NotEqual(t, uuid.Nil, entity.Id)
+			assert.NotEqual(t, uuid.Nil, entity.ID)
 			assert.Equal(t, tt.model.Name, entity.Name)
 			require.NotNil(t, entity.CreatedByID)
 			assert.Equal(t, jackID, *entity.CreatedByID)
 			require.NotNil(t, entity.CreatedBy)
-			assert.Equal(t, jackID, entity.CreatedBy.Id)
+			assert.Equal(t, jackID, entity.CreatedBy.ID)
 			assert.Equal(t, "jack.oneil@sgc.example.com", entity.CreatedBy.Email)
 			assert.Contains(t, conn.lastQuery, "INSERT INTO books (id, name, description, created_by, created_at)")
 			require.Len(t, conn.lastArgs, 5)
@@ -539,12 +539,12 @@ func TestRepositoryUpdate(t *testing.T) {
 		{
 			name: "Updates book fields with hydrated creator",
 			book: &Book{
-				Id:          bookID,
+				ID:          bookID,
 				Name:        "Year 2026 - SGC",
 				Description: &desc,
 				CreatedByID: &jackID,
 				CreatedBy: &user.User{
-					Id:      jackID,
+					ID:      jackID,
 					Email:   "jack.oneil@sgc.example.com",
 					Name:    "Jack",
 					Surname: "O'Neill",
@@ -555,7 +555,7 @@ func TestRepositoryUpdate(t *testing.T) {
 		{
 			name: "Closes book via closed_at",
 			book: &Book{
-				Id:        bookID,
+				ID:        bookID,
 				Name:      "Year 2026",
 				UpdatedAt: &now,
 				ClosedAt:  &now,
@@ -564,7 +564,7 @@ func TestRepositoryUpdate(t *testing.T) {
 		{
 			name: "Soft-deletes book via deleted_at",
 			book: &Book{
-				Id:        bookID,
+				ID:        bookID,
 				Name:      "Year 2026",
 				DeletedAt: &now,
 			},
@@ -572,7 +572,7 @@ func TestRepositoryUpdate(t *testing.T) {
 		{
 			name: "Returns database error on update failure",
 			book: &Book{
-				Id:   bookID,
+				ID:   bookID,
 				Name: "Year 2026",
 			},
 			execErr:   errors.New("database write error"),

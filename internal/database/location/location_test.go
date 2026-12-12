@@ -113,7 +113,7 @@ func TestLocationStruct(t *testing.T) {
 	addr := "1 Norad Rd, Colorado Springs, CO 80906, USA"
 	position := "Colonel"
 	creator := &user.User{
-		Id:        jackID,
+		ID:        jackID,
 		Email:     "jack.oneil@sgc.example.com",
 		Name:      "Jack",
 		Surname:   "O'Neill",
@@ -131,7 +131,7 @@ func TestLocationStruct(t *testing.T) {
 		{
 			name: "Location with description and address",
 			location: &Location{
-				Id:          id,
+				ID:          id,
 				Name:        "Cheyenne Mountain Complex",
 				Description: &desc,
 				Address:     &addr,
@@ -145,7 +145,7 @@ func TestLocationStruct(t *testing.T) {
 		{
 			name: "Location without optional description and address",
 			location: &Location{
-				Id:          id,
+				ID:          id,
 				Name:        "Alpha Site",
 				Description: nil,
 				Address:     nil,
@@ -160,7 +160,7 @@ func TestLocationStruct(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.NotEqual(t, uuid.Nil, tt.location.Id)
+			assert.NotEqual(t, uuid.Nil, tt.location.ID)
 			assert.NotEmpty(t, tt.location.Name)
 			assert.Equal(t, &jackID, tt.location.CreatedByID)
 			assert.Equal(t, creator, tt.location.CreatedBy)
@@ -248,12 +248,12 @@ func TestRepositoryFind(t *testing.T) {
 
 	require.NoError(t, err)
 	require.NotNil(t, entity)
-	assert.Equal(t, locID, entity.Id)
+	assert.Equal(t, locID, entity.ID)
 	assert.Equal(t, "Cheyenne Mountain Complex", entity.Name)
 	require.NotNil(t, entity.CreatedByID)
 	assert.Equal(t, jackID, *entity.CreatedByID)
 	require.NotNil(t, entity.CreatedBy)
-	assert.Equal(t, jackID, entity.CreatedBy.Id)
+	assert.Equal(t, jackID, entity.CreatedBy.ID)
 	assert.Equal(t, "jack.oneil@sgc.example.com", entity.CreatedBy.Email)
 	assert.Equal(t, "Jack", entity.CreatedBy.Name)
 	assert.Equal(t, "O'Neill", entity.CreatedBy.Surname)
@@ -293,7 +293,7 @@ func TestRepositoryFindByName(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, entity)
 	require.NotNil(t, entity.CreatedBy)
-	assert.Equal(t, carterID, entity.CreatedBy.Id)
+	assert.Equal(t, carterID, entity.CreatedBy.ID)
 	assert.Equal(t, "Samantha", entity.CreatedBy.Name)
 	assert.Nil(t, entity.CreatedBy.Position)
 	require.Len(t, conn.queries, 1)
@@ -354,9 +354,9 @@ func TestRepositoryFindMany(t *testing.T) {
 	second := (*entities)[1]
 	require.NotNil(t, first.CreatedBy)
 	require.NotNil(t, second.CreatedBy)
-	assert.Equal(t, jackID, first.CreatedBy.Id)
+	assert.Equal(t, jackID, first.CreatedBy.ID)
 	assert.Equal(t, "Jack", first.CreatedBy.Name)
-	assert.Equal(t, carterID, second.CreatedBy.Id)
+	assert.Equal(t, carterID, second.CreatedBy.ID)
 	assert.Equal(t, "Samantha", second.CreatedBy.Name)
 
 	require.Len(t, conn.queries, 2)
@@ -393,12 +393,12 @@ func TestRepositoryByBook(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 
 	repo := CreateLocation(db)
-	entity, err := repo.ByBook(&book.Book{Id: bookID}, &locID)
+	entity, err := repo.ByBook(&book.Book{ID: bookID}, &locID)
 
 	require.NoError(t, err)
 	require.NotNil(t, entity)
 	require.NotNil(t, entity.CreatedBy)
-	assert.Equal(t, tealcID, entity.CreatedBy.Id)
+	assert.Equal(t, tealcID, entity.CreatedBy.ID)
 	assert.Equal(t, "Teal'c", entity.CreatedBy.Name)
 	require.Len(t, conn.queries, 1)
 	assert.Contains(t, conn.queries[0], "JOIN users AS u ON u.id = l.created_by")
@@ -494,12 +494,12 @@ func TestRepositoryCreate(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NotNil(t, entity)
-			assert.NotEqual(t, uuid.Nil, entity.Id)
+			assert.NotEqual(t, uuid.Nil, entity.ID)
 			assert.Equal(t, tt.model.Name, entity.Name)
 			require.NotNil(t, entity.CreatedByID)
 			assert.Equal(t, jackID, *entity.CreatedByID)
 			require.NotNil(t, entity.CreatedBy)
-			assert.Equal(t, jackID, entity.CreatedBy.Id)
+			assert.Equal(t, jackID, entity.CreatedBy.ID)
 			assert.Equal(t, "jack.oneil@sgc.example.com", entity.CreatedBy.Email)
 			assert.Contains(t, conn.lastQuery, "INSERT INTO locations (id, name, description, address, created_by, created_at)")
 			require.Len(t, conn.lastArgs, 6)
@@ -529,13 +529,13 @@ func TestRepositoryUpdate(t *testing.T) {
 		{
 			name: "Updates location fields with hydrated creator",
 			location: &Location{
-				Id:          locID,
+				ID:          locID,
 				Name:        "Stargate Command",
 				Description: &desc,
 				Address:     &addr,
 				CreatedByID: &jackID,
 				CreatedBy: &user.User{
-					Id:      jackID,
+					ID:      jackID,
 					Email:   "jack.oneil@sgc.example.com",
 					Name:    "Jack",
 					Surname: "O'Neill",
@@ -546,7 +546,7 @@ func TestRepositoryUpdate(t *testing.T) {
 		{
 			name: "Soft-deletes location via deleted_at",
 			location: &Location{
-				Id:        locID,
+				ID:        locID,
 				Name:      "Cheyenne Mountain Complex",
 				DeletedAt: &now,
 			},
@@ -554,7 +554,7 @@ func TestRepositoryUpdate(t *testing.T) {
 		{
 			name: "Returns database error on update failure",
 			location: &Location{
-				Id:   locID,
+				ID:   locID,
 				Name: "Cheyenne Mountain Complex",
 			},
 			execErr:   errors.New("database write error"),

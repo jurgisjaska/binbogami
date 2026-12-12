@@ -27,7 +27,7 @@ type (
 	}
 
 	Location struct {
-		Id          uuid.UUID `db:"id" json:"id"`
+		ID          uuid.UUID `db:"id" json:"id"`
 		Name        string    `db:"name" json:"name"`
 		Description *string   `db:"description" json:"description"`
 		Address     *string   `db:"address" json:"address"`
@@ -197,7 +197,7 @@ func (r *Repository) ByBook(book *book.Book, id *uuid.UUID) (*Location, error) {
 	`, selectClause())
 
 	location := &Location{}
-	if err := r.database.Get(location, query, book.Id, id); err != nil {
+	if err := r.database.Get(location, query, book.ID, id); err != nil {
 		return nil, err
 	}
 
@@ -211,7 +211,7 @@ func (r *Repository) Create(c *models.Location) (*Location, error) {
 	}
 
 	location := &Location{
-		Id:          id,
+		ID:          id,
 		Name:        c.Name,
 		Description: c.Description,
 		Address:     c.Address,

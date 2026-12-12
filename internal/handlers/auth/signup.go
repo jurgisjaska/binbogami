@@ -50,7 +50,7 @@ func (h *Auth) signup(c *echo.Context) error {
 	}
 
 	u := &user.User{
-		Id:          uuid.New(),
+		ID:          uuid.New(),
 		Email:       request.Email,
 		Name:        request.Name,
 		Surname:     request.Surname,
@@ -74,7 +74,7 @@ func (h *Auth) signup(c *echo.Context) error {
 	}
 
 	if u.ConfirmedAt == nil {
-		h.auditlog.Info("user signup: without invitation", "user_id", u.Id)
+		h.auditlog.Info("user signup: without invitation", "user_id", u.ID)
 		return c.JSON(
 			http.StatusOK,
 			api.Success(auth.SignupResponse{User: u, Token: ""}, api.CreateRequest(c)),
@@ -83,20 +83,20 @@ func (h *Auth) signup(c *echo.Context) error {
 
 	t, err := token.CreateToken(u, h.configuration.Secret)
 	if err != nil {
-		h.auditlog.Error("signup error: token creation error", "user_id", u.Id, "error", err.Error())
+		h.auditlog.Error("signup error: token creation error", "user_id", u.ID, "error", err.Error())
 		return c.JSON(http.StatusInternalServerError, api.Error(err.Error()))
 	}
 
 	if inv != nil {
 		inv.DeletedAt = new(time.Now())
-		inv.UserId = &u.Id
+		inv.UserID = &u.ID
 		_ = h.invitation.Update(inv)
 	}
 
 	// @todo: send welcome email
 	// @todo: send an email confirm request
 
-	h.auditlog.Info("user signup", "user_id", u.Id)
+	h.auditlog.Info("user signup", "user_id", u.ID)
 	return c.JSON(
 		http.StatusOK,
 		api.Success(auth.SignupResponse{User: u, Token: t}, api.CreateRequest(c)),

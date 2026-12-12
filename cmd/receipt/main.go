@@ -11,6 +11,7 @@ import (
 	"github.com/jurgisjaska/binbogami/internal"
 	"github.com/jurgisjaska/binbogami/internal/api"
 	mw "github.com/jurgisjaska/binbogami/internal/api/middleware"
+	"github.com/jurgisjaska/binbogami/internal/api/openapi"
 	"github.com/jurgisjaska/binbogami/internal/api/token"
 	"github.com/jurgisjaska/binbogami/internal/database/user"
 	"github.com/jurgisjaska/binbogami/internal/handlers/v1/receipt"
@@ -67,8 +68,9 @@ func main() {
 
 	// @todo if this ever goes to production it needs to have proper values!
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
-		AllowOrigins: []string{"*"},
-		AllowHeaders: []string{"*"},
+		AllowOrigins:  []string{"*"},
+		AllowHeaders:  []string{"*"},
+		ExposeHeaders: []string{echo.HeaderContentDisposition, echo.HeaderContentLength},
 	}))
 
 	g := e.Group("/v1")
@@ -78,6 +80,11 @@ func main() {
 	g.Use(mw.UserActive(r))
 
 	receipt.CreateReceipt(g, database, s3Storage, queueClient, auditlog)
+
+	if err := openapi.Register(e, openapi.Receipt); err != nil {
+		slog.Error("openapi registration failure", "error", err, "group", "system")
+		log.Fatalln("openapi registration failure")
+	}
 
 	if err := e.Start(fmt.Sprintf(":%d", config.Receipt.Port)); err != nil {
 		e.Logger.Error("failed to start server", "error", err)

@@ -2,12 +2,14 @@ package receipt
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Masterminds/squirrel"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/jurgisjaska/binbogami/internal/api"
+	"github.com/jurgisjaska/binbogami/internal/database/user"
 )
 
 const (
@@ -29,7 +31,7 @@ type (
 	}
 
 	Receipt struct {
-		Id          uuid.UUID  `db:"id" json:"id"`
+		ID          uuid.UUID  `db:"id" json:"id"`
 		FilePath    string     `db:"file_path" json:"file_path"`
 		FileName    string     `db:"file_name" json:"file_name"`
 		MimeType    string     `db:"mime_type" json:"mime_type"`
@@ -38,10 +40,13 @@ type (
 		Status      int        `db:"status" json:"status"`
 		Error       *string    `db:"error" json:"error"`
 		ProcessedAt *time.Time `db:"processed_at" json:"processed_at"`
-		CreatedBy   uuid.UUID  `db:"created_by" json:"created_by"`
-		CreatedAt   time.Time  `db:"created_at" json:"created_at"`
-		UpdatedAt   *time.Time `db:"updated_at" json:"updated_at"`
-		DeletedAt   *time.Time `db:"deleted_at" json:"deleted_at"`
+
+		CreatedByID uuid.UUID  `db:"created_by" json:"-"`
+		CreatedBy   *user.User `db:"created_by_user" json:"created_by"`
+
+		CreatedAt time.Time  `db:"created_at" json:"created_at"`
+		UpdatedAt *time.Time `db:"updated_at" json:"updated_at"`
+		DeletedAt *time.Time `db:"deleted_at" json:"deleted_at"`
 	}
 
 	Receipts []Receipt
@@ -60,10 +65,25 @@ var sortable = map[string]bool{
 	"created_at":   true,
 }
 
+func selectColumns() []string {
+	return append([]string{"r.*"}, user.SelectColumns("u", "created_by_user")...)
+}
+
+func selectClause() string {
+	return strings.Join(selectColumns(), ", ")
+}
+
 // Find retrieves an active Receipt from the repository by its ID.
 func (r *Repository) Find(id uuid.UUID) (*Receipt, error) {
 	entity := &Receipt{}
-	err := r.database.Get(entity, "SELECT * FROM receipts WHERE id = ? AND deleted_at IS NULL", id)
+	query := fmt.Sprintf(`
+		SELECT %s
+		FROM receipts AS r
+		JOIN users AS u ON u.id = r.created_by
+		WHERE r.id = ? AND r.deleted_at IS NULL
+	`, selectClause())
+
+	err := r.database.Get(entity, query, id)
 	if err != nil {
 		return nil, err
 	}
@@ -74,17 +94,20 @@ func (r *Repository) Find(id uuid.UUID) (*Receipt, error) {
 // FindMany retrieves paginated active receipts along with the total matching count.
 func (r *Repository) FindMany(request *api.Request) (*Receipts, int, error) {
 	receipts := &Receipts{}
-	base := squirrel.Select("*").From("receipts").Where("deleted_at IS NULL")
+	base := squirrel.Select(selectColumns()...).
+		From("receipts AS r").
+		Join("users AS u ON u.id = r.created_by").
+		Where("r.deleted_at IS NULL")
 
 	if request.Search != "" {
-		base = base.Where(squirrel.Like{"file_name": fmt.Sprintf("%%%s%%", request.Search)})
+		base = base.Where(squirrel.Like{"r.file_name": fmt.Sprintf("%%%s%%", request.Search)})
 	}
 
 	q := base
 	if request.Sort != "" && sortable[request.Sort] {
-		q = q.OrderBy(fmt.Sprintf("%s %s", request.Sort, request.Order))
+		q = q.OrderBy(fmt.Sprintf("r.%s %s", request.Sort, request.Order))
 	} else {
-		q = q.OrderBy("created_at desc")
+		q = q.OrderBy("r.created_at desc")
 	}
 
 	query, args, err := q.Limit(uint64(request.Limit)).Offset(uint64(request.Offset())).ToSql()
@@ -96,7 +119,7 @@ func (r *Repository) FindMany(request *api.Request) (*Receipts, int, error) {
 		return nil, 0, err
 	}
 
-	countQuery, countArgs, err := base.RemoveColumns().Columns("COUNT(id)").ToSql()
+	countQuery, countArgs, err := base.RemoveColumns().Columns("COUNT(r.id)").ToSql()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -109,14 +132,14 @@ func (r *Repository) FindMany(request *api.Request) (*Receipts, int, error) {
 	return receipts, count, nil
 }
 
-// Create persists a new Receipt entity in the database.
+// Create persists a new Receipt entity in the database and hydrates its creator.
 func (r *Repository) Create(entity *Receipt) error {
-	if entity.Id == uuid.Nil {
+	if entity.ID == uuid.Nil {
 		id, err := uuid.NewUUID()
 		if err != nil {
 			return err
 		}
-		entity.Id = id
+		entity.ID = id
 	}
 
 	if entity.Processor == "" {
@@ -135,6 +158,12 @@ func (r *Repository) Create(entity *Receipt) error {
 		return err
 	}
 
+	created, err := r.Find(entity.ID)
+	if err != nil {
+		return err
+	}
+
+	*entity = *created
 	return nil
 }
 

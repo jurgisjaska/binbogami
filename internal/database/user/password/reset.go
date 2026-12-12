@@ -14,8 +14,8 @@ const DefaultPasswordResetDuration = 2
 type (
 	// Reset represents a data structure for storing information about a password reset.
 	Reset struct {
-		Id     uuid.UUID `json:"id"`
-		UserId uuid.UUID `db:"user_id" json:"user_id"`
+		ID     uuid.UUID `json:"id"`
+		UserID uuid.UUID `db:"user_id" json:"user_id"`
 
 		Ip        string `db:"ip" json:"-"`
 		UserAgent string `db:"user_agent" json:"-"`
@@ -103,7 +103,7 @@ func (r *ResetRepository) FindManyByUser(u *user.User, limit int) (*Resets, erro
 	`
 
 	resets := &Resets{}
-	err := r.database.Select(resets, query, u.Id.String(), limit+1)
+	err := r.database.Select(resets, query, u.ID.String(), limit+1)
 	if err != nil {
 		return nil, err
 	}

@@ -35,7 +35,7 @@ func (m *mockPasswordResetRepository) Create(pr *password.Reset) error {
 	if m.resets == nil {
 		m.resets = make(map[uuid.UUID]password.Resets)
 	}
-	m.resets[pr.UserId] = append(m.resets[pr.UserId], *pr)
+	m.resets[pr.UserID] = append(m.resets[pr.UserID], *pr)
 	return nil
 }
 
@@ -49,7 +49,7 @@ func (m *mockPasswordResetRepository) Find(id uuid.UUID) (*password.Reset, error
 }
 
 func (m *mockPasswordResetRepository) FindManyByUser(u *user.User, limit int) (*password.Resets, error) {
-	res, ok := m.resets[u.Id]
+	res, ok := m.resets[u.ID]
 	if !ok {
 		empty := password.Resets{}
 		return &empty, nil
@@ -69,7 +69,7 @@ func (m *mockPasswordResetRepository) Update(pr *password.Reset) error {
 		return errors.New("database error updating password reset")
 	}
 	if m.resetsByID != nil {
-		m.resetsByID[pr.Id] = pr
+		m.resetsByID[pr.ID] = pr
 	}
 	return nil
 }
@@ -102,28 +102,28 @@ func TestForgot(t *testing.T) {
 	danielID := uuid.MustParse("2b63b228-b21c-11ee-9a7a-5ab75f0c1cab")
 
 	activeUserTealc := &user.User{
-		Id:      tealcID,
+		ID:      tealcID,
 		Email:   "tealc.of.chulak@sgc.example.com",
 		Name:    "Teal'c",
 		Surname: "Chulak",
 		Role:    1,
 	}
 	activeUserJack := &user.User{
-		Id:      jackID,
+		ID:      jackID,
 		Email:   "jack.oneil@sgc.example.com",
 		Name:    "Jack",
 		Surname: "O'Neil",
 		Role:    6,
 	}
 	activeUserSam := &user.User{
-		Id:      samanthaID,
+		ID:      samanthaID,
 		Email:   "samantha.carter@sgc.example.com",
 		Name:    "Samantha",
 		Surname: "Carter",
 		Role:    4,
 	}
 	activeUserDaniel := &user.User{
-		Id:      danielID,
+		ID:      danielID,
 		Email:   "daniel.jackson@sgc.example.com",
 		Name:    "Daniel",
 		Surname: "Jackson",
@@ -145,8 +145,8 @@ func TestForgot(t *testing.T) {
 	danielResets := password.Resets{}
 	for range 10 {
 		danielResets = append(danielResets, password.Reset{
-			Id:        uuid.New(),
-			UserId:    danielID,
+			ID:        uuid.New(),
+			UserID:    danielID,
 			Ip:        "::1",
 			UserAgent: "PostmanRuntime/7.51.0",
 			CreatedAt: time.Now(),

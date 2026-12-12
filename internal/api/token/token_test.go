@@ -16,11 +16,11 @@ import (
 
 func TestCreateToken(t *testing.T) {
 	key := "test-secret-key"
-	userId := uuid.New()
+	userID := uuid.New()
 	userEmail := "test@example.com"
 
 	u := &user.User{
-		Id:      userId,
+		ID:      userID,
 		Email:   userEmail,
 		Name:    "John",
 		Surname: "Doe",
@@ -38,10 +38,10 @@ func TestCreateToken(t *testing.T) {
 
 	claims, ok := parsedToken.Claims.(*Claims)
 	require.True(t, ok)
-	require.NotNil(t, claims.Id)
+	require.NotNil(t, claims.ID)
 	require.NotNil(t, claims.Email)
 
-	assert.Equal(t, userId, *claims.Id)
+	assert.Equal(t, userID, *claims.ID)
 	assert.Equal(t, userEmail, *claims.Email)
 	assert.Equal(t, "John Doe", claims.Name)
 
@@ -74,10 +74,10 @@ func TestFromContext(t *testing.T) {
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
 
-	userId := uuid.New()
+	userID := uuid.New()
 	userEmail := "test@example.com"
 	claims := &Claims{
-		Id:    &userId,
+		ID:    &userID,
 		Email: &userEmail,
 		Name:  "Jane Doe",
 	}
@@ -92,7 +92,7 @@ func TestFromContext(t *testing.T) {
 	retrievedClaims := FromContext(c)
 
 	require.NotNil(t, retrievedClaims)
-	assert.Equal(t, userId, *retrievedClaims.Id)
+	assert.Equal(t, userID, *retrievedClaims.ID)
 	assert.Equal(t, userEmail, *retrievedClaims.Email)
 	assert.Equal(t, "Jane Doe", retrievedClaims.Name)
 

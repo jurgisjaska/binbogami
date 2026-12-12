@@ -27,7 +27,7 @@ type (
 	}
 
 	Category struct {
-		Id          uuid.UUID `db:"id" json:"id"`
+		ID          uuid.UUID `db:"id" json:"id"`
 		Name        string    `db:"name" json:"name"`
 		Description *string   `db:"description" json:"description"`
 		Color       *string   `db:"color" json:"color"`
@@ -199,7 +199,7 @@ func (r *Repository) ByBook(book *book.Book, id *uuid.UUID) (*Category, error) {
 	`, selectClause())
 
 	category := &Category{}
-	if err := r.database.Get(category, query, book.Id, id); err != nil {
+	if err := r.database.Get(category, query, book.ID, id); err != nil {
 		return nil, err
 	}
 
@@ -213,7 +213,7 @@ func (r *Repository) Create(c *models.Category) (*Category, error) {
 	}
 
 	category := &Category{
-		Id:          id,
+		ID:          id,
 		Name:        c.Name,
 		Description: c.Description,
 		Color:       c.Color,

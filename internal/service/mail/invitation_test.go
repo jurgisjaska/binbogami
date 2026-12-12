@@ -27,7 +27,7 @@ func TestMailer_RenderInvitation(t *testing.T) {
 				Surname: "O'Neil",
 			},
 			inv: &invitation.Invitation{
-				Id: &invID,
+				ID: &invID,
 			},
 			wantSub: []string{
 				"Jack O&#39;Neil invited you to join personal finance management tool.",

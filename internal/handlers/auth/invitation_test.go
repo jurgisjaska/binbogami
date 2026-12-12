@@ -33,8 +33,8 @@ func (m *mockInvitationRepository) Update(i *invitation.Invitation) error {
 	if m.failOnUpdate {
 		return errors.New("failed to update invitation")
 	}
-	if m.invitationsByID != nil && i.Id != nil {
-		m.invitationsByID[*i.Id] = i
+	if m.invitationsByID != nil && i.ID != nil {
+		m.invitationsByID[*i.ID] = i
 	}
 	return nil
 }
@@ -53,7 +53,7 @@ func TestOpenInvitation(t *testing.T) {
 
 	now := time.Now()
 	unopenedInvitation := &invitation.Invitation{
-		Id:        &validID,
+		ID:        &validID,
 		Email:     "george.hammond@sgc.example.com",
 		CreatedAt: now,
 		ExpiredAt: now.Add(24 * time.Hour),
@@ -61,7 +61,7 @@ func TestOpenInvitation(t *testing.T) {
 	}
 
 	openedInvitation := &invitation.Invitation{
-		Id:        &openedID,
+		ID:        &openedID,
 		Email:     "bratac@sgc.example.com",
 		CreatedAt: now,
 		ExpiredAt: now.Add(24 * time.Hour),

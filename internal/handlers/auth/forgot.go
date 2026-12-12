@@ -37,13 +37,13 @@ func (h *Auth) forgot(c *echo.Context) error {
 
 	// verify that repository does not have many of them
 	if resets != nil && len(*resets) >= passwordResetLimit {
-		h.auditlog.Warn("forgot error: too many password resets", "user_id", user.Id)
+		h.auditlog.Warn("forgot error: too many password resets", "user_id", user.ID)
 		return c.JSON(http.StatusUnprocessableEntity, api.Error("too many password resets"))
 	}
 
 	reset := &password.Reset{
-		Id:        uuid.New(),
-		UserId:    user.Id,
+		ID:        uuid.New(),
+		UserID:    user.ID,
 		Ip:        c.RealIP(),
 		UserAgent: c.Request().UserAgent(),
 		CreatedAt: time.Now(),
@@ -53,17 +53,17 @@ func (h *Auth) forgot(c *echo.Context) error {
 	// save new password reset
 	err = h.user.passwordReset.Create(reset)
 	if err != nil {
-		h.auditlog.Error("forgot error: unable to create password reset token", "user_id", user.Id, "error", err.Error())
+		h.auditlog.Error("forgot error: unable to create password reset token", "user_id", user.ID, "error", err.Error())
 		return c.JSON(http.StatusInternalServerError, api.Error(err.Error()))
 	}
 
 	// send email with reset password link
 	err = h.mailer.SendResetPassword(user, reset)
 	if err != nil {
-		h.auditlog.Error("forgot error: email error", "user_id", user.Id, "email", user.Email, "error", err.Error())
+		h.auditlog.Error("forgot error: email error", "user_id", user.ID, "email", user.Email, "error", err.Error())
 		return c.JSON(http.StatusInternalServerError, api.Error(err.Error()))
 	}
 
-	h.auditlog.Info("password reset sent", "user_id", user.Id)
+	h.auditlog.Info("password reset sent", "user_id", user.ID)
 	return c.JSON(http.StatusOK, api.Success(reset, api.CreateRequest(c)))
 }

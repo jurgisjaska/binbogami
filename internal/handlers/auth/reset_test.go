@@ -37,7 +37,7 @@ func TestReset(t *testing.T) {
 	orphanUserID := uuid.MustParse("99999999-9999-9999-9999-999999999999")
 
 	activeUserDaniel := &user.User{
-		Id:       danielID,
+		ID:       danielID,
 		Email:    "daniel.jackson@sgc.example.com",
 		Name:     "Daniel",
 		Surname:  "Jackson",
@@ -46,7 +46,7 @@ func TestReset(t *testing.T) {
 		Role:     1,
 	}
 	activeUserTealc := &user.User{
-		Id:       tealcID,
+		ID:       tealcID,
 		Email:    "tealc.of.chulak@sgc.example.com",
 		Name:     "Teal'c",
 		Surname:  "Chulak",
@@ -63,8 +63,8 @@ func TestReset(t *testing.T) {
 
 	now := time.Now()
 	resetDaniel := &password.Reset{
-		Id:        tokenDaniel,
-		UserId:    danielID,
+		ID:        tokenDaniel,
+		UserID:    danielID,
 		Ip:        "::1",
 		UserAgent: "PostmanRuntime/7.51.0",
 		CreatedAt: now,
@@ -72,8 +72,8 @@ func TestReset(t *testing.T) {
 		ExpireAt:  now.Add(time.Hour * 2),
 	}
 	resetTealc := &password.Reset{
-		Id:        tokenTealc,
-		UserId:    tealcID,
+		ID:        tokenTealc,
+		UserID:    tealcID,
 		Ip:        "::1",
 		UserAgent: "PostmanRuntime/7.51.0",
 		CreatedAt: now,
@@ -81,8 +81,8 @@ func TestReset(t *testing.T) {
 		ExpireAt:  now.Add(time.Hour * 2),
 	}
 	resetOrphan := &password.Reset{
-		Id:        tokenOrphan,
-		UserId:    orphanUserID,
+		ID:        tokenOrphan,
+		UserID:    orphanUserID,
 		Ip:        "::1",
 		UserAgent: "PostmanRuntime/7.51.0",
 		CreatedAt: now,
@@ -90,8 +90,8 @@ func TestReset(t *testing.T) {
 		ExpireAt:  now.Add(time.Hour * 2),
 	}
 	resetUnopened := &password.Reset{
-		Id:        tokenUnopened,
-		UserId:    danielID,
+		ID:        tokenUnopened,
+		UserID:    danielID,
 		Ip:        "::1",
 		UserAgent: "PostmanRuntime/7.51.0",
 		CreatedAt: now,
@@ -257,8 +257,8 @@ func TestOpen(t *testing.T) {
 	tokenDaniel := uuid.MustParse("27b8bb9a-dcfd-41cd-b60c-00f6cb7b89a1")
 
 	resetDaniel := &password.Reset{
-		Id:        tokenDaniel,
-		UserId:    uuid.MustParse("2b63b228-b21c-11ee-9a7a-5ab75f0c1cab"),
+		ID:        tokenDaniel,
+		UserID:    uuid.MustParse("2b63b228-b21c-11ee-9a7a-5ab75f0c1cab"),
 		Ip:        "::1",
 		UserAgent: "PostmanRuntime/7.51.0",
 		CreatedAt: time.Now(),
