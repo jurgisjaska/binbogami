@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-playground/validator/v10"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jurgisjaska/binbogami/internal/api"
@@ -26,7 +27,9 @@ type mockUserRepository struct {
 	users          map[uuid.UUID]*userdb.User
 	failOnFind     bool
 	failOnFindMany bool
+	failOnUpdate   bool
 	lastRequest    *api.Request
+	lastUpdated    *userdb.User
 }
 
 func (m *mockUserRepository) Find(id uuid.UUID) (*userdb.User, error) {
@@ -55,7 +58,19 @@ func (m *mockUserRepository) FindActiveByEmail(e string) (*userdb.User, error)  
 func (m *mockUserRepository) FindNotDeletedByEmail(e string) (*userdb.User, error) { return nil, nil }
 func (m *mockUserRepository) FindByEmail(e string) (*userdb.User, error)           { return nil, nil }
 func (m *mockUserRepository) Create(u *userdb.User) error                          { return nil }
-func (m *mockUserRepository) UpdatePassword(u *userdb.User) error                  { return nil }
+func (m *mockUserRepository) Update(u *userdb.User) error {
+	if m.failOnUpdate {
+		return errors.New("database error updating user")
+	}
+	if m.users == nil {
+		m.users = map[uuid.UUID]*userdb.User{}
+	}
+	copyEntity := *u
+	m.users[u.ID] = &copyEntity
+	m.lastUpdated = &copyEntity
+	return nil
+}
+func (m *mockUserRepository) UpdatePassword(u *userdb.User) error { return nil }
 
 func (m *mockUserRepository) FindMany(request *api.Request) (*userdb.Users, int, error) {
 	m.lastRequest = request
@@ -532,6 +547,239 @@ func TestUserShow(t *testing.T) {
 			}
 			for _, notExp := range tt.notInBody {
 				assert.NotContains(t, rec.Body.String(), notExp)
+			}
+		})
+	}
+}
+
+func TestUserUpdate(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	jackID := uuid.MustParse("05e7257a-b21c-11ee-9a7a-5ab75f0c1cab")
+	cameronID := uuid.MustParse("c0f8c245-1b3d-4d5f-9234-8c7d6e5f4a3b")
+
+	tests := []struct {
+		name           string
+		payload        string
+		setupAuth      func(c *echo.Context, fixtures map[uuid.UUID]*userdb.User)
+		failOnFind     bool
+		failOnUpdate   bool
+		expectedStatus int
+		expectInBody   []string
+		notInBody      []string
+		verify         func(t *testing.T, repo *mockUserRepository, original *userdb.User, body []byte)
+	}{
+		{
+			name:    "Updates own profile name, surname, and position with trimming",
+			payload: `{"name":"  Jonathan  ","surname":"  O'Neill  ","position":"  Brigadier General  "}`,
+			setupAuth: func(c *echo.Context, fixtures map[uuid.UUID]*userdb.User) {
+				v1.SetActiveUser(c, fixtures[jackID])
+			},
+			expectedStatus: http.StatusOK,
+			expectInBody: []string{
+				jackID.String(),
+				"jack.oneil@sgc.example.com",
+				"Jonathan",
+				"O'Neill",
+				"Brigadier General",
+			},
+			notInBody: []string{
+				"secret-salt-value",
+				"secret-password-hash",
+			},
+			verify: func(t *testing.T, repo *mockUserRepository, _ *userdb.User, body []byte) {
+				require.NotNil(t, repo.lastUpdated)
+				assert.Equal(t, jackID, repo.lastUpdated.ID)
+				assert.Equal(t, "Jonathan", repo.lastUpdated.Name)
+				assert.Equal(t, "O'Neill", repo.lastUpdated.Surname)
+				require.NotNil(t, repo.lastUpdated.Position)
+				assert.Equal(t, "Brigadier General", *repo.lastUpdated.Position)
+				assert.Equal(t, "jack.oneil@sgc.example.com", repo.lastUpdated.Email)
+				assert.Equal(t, userdb.RoleOwner, repo.lastUpdated.Role)
+				require.NotNil(t, repo.lastUpdated.UpdatedAt)
+
+				var resp struct {
+					Status string      `json:"status"`
+					Data   userdb.User `json:"data"`
+				}
+				require.NoError(t, json.Unmarshal(body, &resp))
+				assert.Equal(t, "success", resp.Status)
+				assert.Equal(t, "Jonathan", resp.Data.Name)
+				assert.Equal(t, "O'Neill", resp.Data.Surname)
+				require.NotNil(t, resp.Data.Position)
+				assert.Equal(t, "Brigadier General", *resp.Data.Position)
+			},
+		},
+		{
+			name:    "Clears position when null",
+			payload: `{"name":"Jack","surname":"O'Neill","position":null}`,
+			setupAuth: func(c *echo.Context, fixtures map[uuid.UUID]*userdb.User) {
+				v1.SetActiveUser(c, fixtures[jackID])
+			},
+			expectedStatus: http.StatusOK,
+			verify: func(t *testing.T, repo *mockUserRepository, _ *userdb.User, _ []byte) {
+				require.NotNil(t, repo.lastUpdated)
+				assert.Nil(t, repo.lastUpdated.Position)
+			},
+		},
+		{
+			name:    "Clears position when blank string",
+			payload: `{"name":"Jack","surname":"O'Neill","position":"   "}`,
+			setupAuth: func(c *echo.Context, fixtures map[uuid.UUID]*userdb.User) {
+				v1.SetActiveUser(c, fixtures[jackID])
+			},
+			expectedStatus: http.StatusOK,
+			verify: func(t *testing.T, repo *mockUserRepository, _ *userdb.User, _ []byte) {
+				require.NotNil(t, repo.lastUpdated)
+				assert.Nil(t, repo.lastUpdated.Position)
+			},
+		},
+		{
+			name:    "Ignores read-only fields such as email and role",
+			payload: `{"name":"Jack","surname":"O'Neill","email":"apophis@goauld.example.com","role":1}`,
+			setupAuth: func(c *echo.Context, fixtures map[uuid.UUID]*userdb.User) {
+				v1.SetActiveUser(c, fixtures[jackID])
+			},
+			expectedStatus: http.StatusOK,
+			verify: func(t *testing.T, repo *mockUserRepository, _ *userdb.User, _ []byte) {
+				require.NotNil(t, repo.lastUpdated)
+				assert.Equal(t, "jack.oneil@sgc.example.com", repo.lastUpdated.Email)
+				assert.Equal(t, userdb.RoleOwner, repo.lastUpdated.Role)
+			},
+		},
+		{
+			name:    "Works with JWT fallback lookup",
+			payload: `{"name":"Jack","surname":"O'Neill","position":"General"}`,
+			setupAuth: func(c *echo.Context, _ map[uuid.UUID]*userdb.User) {
+				c.Set("user", jwt.NewWithClaims(jwt.SigningMethodHS256, &token.Claims{ID: &jackID}))
+			},
+			expectedStatus: http.StatusOK,
+			verify: func(t *testing.T, repo *mockUserRepository, _ *userdb.User, _ []byte) {
+				require.NotNil(t, repo.lastUpdated)
+				assert.Equal(t, "O'Neill", repo.lastUpdated.Surname)
+				require.NotNil(t, repo.lastUpdated.Position)
+				assert.Equal(t, "General", *repo.lastUpdated.Position)
+			},
+		},
+		{
+			name:           "Missing auth context returns 401",
+			payload:        `{"name":"Jack","surname":"O'Neill"}`,
+			setupAuth:      nil,
+			expectedStatus: http.StatusUnauthorized,
+			expectInBody:   []string{v1.ErrorToken},
+		},
+		{
+			name:    "Inactive user on JWT fallback returns 401",
+			payload: `{"name":"Cameron","surname":"Mitchell"}`,
+			setupAuth: func(c *echo.Context, _ map[uuid.UUID]*userdb.User) {
+				c.Set("user", jwt.NewWithClaims(jwt.SigningMethodHS256, &token.Claims{ID: &cameronID}))
+			},
+			expectedStatus: http.StatusUnauthorized,
+			expectInBody:   []string{v1.ErrorToken},
+		},
+		{
+			name:    "Invalid JSON payload returns 400",
+			payload: `{"name":"Jack"`,
+			setupAuth: func(c *echo.Context, fixtures map[uuid.UUID]*userdb.User) {
+				v1.SetActiveUser(c, fixtures[jackID])
+			},
+			expectedStatus: http.StatusBadRequest,
+			expectInBody:   []string{"incorrect user data"},
+		},
+		{
+			name:    "Short name returns 422",
+			payload: `{"name":"Jo","surname":"O'Neill"}`,
+			setupAuth: func(c *echo.Context, fixtures map[uuid.UUID]*userdb.User) {
+				v1.SetActiveUser(c, fixtures[jackID])
+			},
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectInBody:   []string{"incorrect user data"},
+		},
+		{
+			name:    "Whitespace-only surname returns 422",
+			payload: `{"name":"Jack","surname":"   "}`,
+			setupAuth: func(c *echo.Context, fixtures map[uuid.UUID]*userdb.User) {
+				v1.SetActiveUser(c, fixtures[jackID])
+			},
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectInBody:   []string{"incorrect user data"},
+		},
+		{
+			name:    "Too short position returns 422",
+			payload: `{"name":"Jack","surname":"O'Neill","position":"SG"}`,
+			setupAuth: func(c *echo.Context, fixtures map[uuid.UUID]*userdb.User) {
+				v1.SetActiveUser(c, fixtures[jackID])
+			},
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectInBody:   []string{"incorrect user data"},
+		},
+		{
+			name:    "Too long name returns 422",
+			payload: `{"name":"` + strings.Repeat("A", 64) + `","surname":"O'Neill"}`,
+			setupAuth: func(c *echo.Context, fixtures map[uuid.UUID]*userdb.User) {
+				v1.SetActiveUser(c, fixtures[jackID])
+			},
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectInBody:   []string{"incorrect user data"},
+		},
+		{
+			name:    "Database error on Update returns 500 without mutating original user",
+			payload: `{"name":"Jonathan","surname":"O'Neill","position":"General"}`,
+			setupAuth: func(c *echo.Context, fixtures map[uuid.UUID]*userdb.User) {
+				v1.SetActiveUser(c, fixtures[jackID])
+			},
+			failOnUpdate:   true,
+			expectedStatus: http.StatusInternalServerError,
+			expectInBody:   []string{"failed to update user"},
+			verify: func(t *testing.T, repo *mockUserRepository, original *userdb.User, _ []byte) {
+				assert.Nil(t, repo.lastUpdated)
+				assert.Equal(t, "Jack", original.Name)
+				assert.Equal(t, "O'Neil", original.Surname)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixtures := createUserTestFixtures()
+			repo := &mockUserRepository{
+				users:        fixtures,
+				failOnFind:   tt.failOnFind,
+				failOnUpdate: tt.failOnUpdate,
+			}
+
+			e := echo.New()
+			e.Validator = &api.Validator{Validator: validator.New()}
+			g := e.Group("/v1")
+			if tt.setupAuth != nil {
+				g.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+					return func(c *echo.Context) error {
+						tt.setupAuth(c, fixtures)
+						return next(c)
+					}
+				})
+			}
+
+			h := &User{
+				echo:       g,
+				repository: repo,
+				auditlog:   logger,
+			}
+			h.initialize()
+
+			req := httptest.NewRequest(http.MethodPut, "/v1/users/me", strings.NewReader(tt.payload))
+			req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.expectedStatus, rec.Code)
+			for _, exp := range tt.expectInBody {
+				assert.Contains(t, rec.Body.String(), exp)
+			}
+			for _, notExp := range tt.notInBody {
+				assert.NotContains(t, rec.Body.String(), notExp)
+			}
+			if tt.verify != nil {
+				tt.verify(t, repo, fixtures[jackID], rec.Body.Bytes())
 			}
 		})
 	}

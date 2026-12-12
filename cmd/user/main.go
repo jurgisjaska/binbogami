@@ -1,25 +1,30 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"log/slog"
+	"time"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/jurgisjaska/binbogami/internal"
 	"github.com/jurgisjaska/binbogami/internal/api"
 	mw "github.com/jurgisjaska/binbogami/internal/api/middleware"
+	"github.com/jurgisjaska/binbogami/internal/api/openapi"
 	"github.com/jurgisjaska/binbogami/internal/api/token"
 	userdb "github.com/jurgisjaska/binbogami/internal/database/user"
 	"github.com/jurgisjaska/binbogami/internal/handlers/v1/user"
 	audithandler "github.com/jurgisjaska/binbogami/internal/service/log"
+	"github.com/jurgisjaska/binbogami/internal/service/storage"
 	echojwt "github.com/labstack/echo-jwt/v5"
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 )
 
 // User service provides user management functionality,
-// including listing user accounts, showing user profiles, and managing user configuration.
+// including listing user accounts, showing and editing user profiles,
+// managing profile pictures, and managing user configuration.
 
 func main() {
 	log.Println("starting user service")
@@ -45,6 +50,13 @@ func main() {
 	}
 	defer func() { _ = database.Close() }()
 
+	s3Storage := storage.CreateS3(config.Storage.WithBucket(config.Storage.UserBucket), auditlog)
+	bucketCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := s3Storage.EnsureBucket(bucketCtx); err != nil {
+		slog.Error("storage bucket initialization failure", "error", err, "bucket", config.Storage.UserBucket)
+	}
+	cancel()
+
 	e := echo.New()
 	e.Use(middleware.RequestLogger())
 	e.Use(middleware.RateLimiter(middleware.NewRateLimiterMemoryStore(20)))
@@ -53,8 +65,9 @@ func main() {
 
 	// @todo if this ever goes to production it needs to have proper values!
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
-		AllowOrigins: []string{"*"},
-		AllowHeaders: []string{"*"},
+		AllowOrigins:  []string{"*"},
+		AllowHeaders:  []string{"*"},
+		ExposeHeaders: []string{echo.HeaderContentDisposition, echo.HeaderContentLength},
 	}))
 
 	g := e.Group("/v1")
@@ -63,8 +76,13 @@ func main() {
 	r := userdb.CreateUser(database)
 	g.Use(mw.UserActive(r))
 
-	user.CreateUser(g, database, auditlog)
+	user.CreateUser(g, database, s3Storage, auditlog)
 	user.CreateConfiguration(g, database)
+
+	if err := openapi.Register(e, openapi.User); err != nil {
+		slog.Error("openapi registration failure", "error", err, "group", "system")
+		log.Fatalln("openapi registration failure")
+	}
 
 	if err := e.Start(fmt.Sprintf(":%d", config.User.Port)); err != nil {
 		e.Logger.Error("failed to start server", "error", err)

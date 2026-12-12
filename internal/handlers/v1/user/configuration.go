@@ -14,11 +14,13 @@ import (
 type Configuration struct {
 	echo       *echo.Group
 	database   *sqlx.DB
-	repository *ud.ConfigurationRepository
+	repository ud.UserConfigurationRepository
 }
 
 func (h *Configuration) initialize() *Configuration {
-	h.repository = ud.CreateConfiguration(h.database)
+	if h.repository == nil {
+		h.repository = ud.CreateConfiguration(h.database)
+	}
 
 	h.echo.PUT("/users/configurations", h.set)
 

@@ -46,6 +46,7 @@ func (m *mockUserRepository) FindMany(request *api.Request) (*user.Users, int, e
 	return nil, 0, nil
 }
 func (m *mockUserRepository) Create(u *user.User) error         { return nil }
+func (m *mockUserRepository) Update(u *user.User) error         { return nil }
 func (m *mockUserRepository) UpdatePassword(u *user.User) error { return nil }
 
 func TestUserActive(t *testing.T) {

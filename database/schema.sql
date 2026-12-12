@@ -23,6 +23,7 @@ create table if not exists users
     name         varchar(64)   not null,
     surname      varchar(64)   not null,
     position     varchar(64)   null,
+    picture      varchar(4096) null,
     salt         char(16)      not null,
     password     varchar(256)  not null,
     role         int default 1 not null,

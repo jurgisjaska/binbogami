@@ -8,6 +8,11 @@ import (
 	um "github.com/jurgisjaska/binbogami/internal/api/models/user"
 )
 
+// UserConfigurationRepository defines the interface for persisting user configuration settings.
+type UserConfigurationRepository interface {
+	Upsert(model *um.SetConfigurationRequest) (*Configuration, error)
+}
+
 // ConfigurationRepository represents a repository for storing user configuration data.
 type ConfigurationRepository struct {
 	database *sqlx.DB

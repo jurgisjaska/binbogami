@@ -148,6 +148,7 @@ components:
         - name
         - surname
         - position
+        - picture
         - role
         - created_at
         - updated_at
@@ -170,6 +171,11 @@ components:
           type: string
           nullable: true
           example: First Prime
+        picture:
+          type: string
+          nullable: true
+          description: Internal object storage key for the user's profile picture, or null when unset.
+          example: null
         role:
           $ref: '#/components/schemas/UserRole'
         created_at:
