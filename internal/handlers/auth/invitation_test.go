@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jurgisjaska/binbogami/internal"
+	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/jurgisjaska/binbogami/internal/database/user/invitation"
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
@@ -27,6 +28,19 @@ func (m *mockInvitationRepository) Find(id uuid.UUID) (*invitation.Invitation, e
 		return nil, errors.New("invitation not found")
 	}
 	return inv, nil
+}
+
+func (m *mockInvitationRepository) FindActiveByEmail(email string) (*invitation.Invitation, error) {
+	return nil, errors.New("invitation not found")
+}
+
+func (m *mockInvitationRepository) FindMany(request *api.Request, status string) (*invitation.Invitations, int, error) {
+	empty := invitation.Invitations{}
+	return &empty, 0, nil
+}
+
+func (m *mockInvitationRepository) Create(i *invitation.Invitation) error {
+	return nil
 }
 
 func (m *mockInvitationRepository) Update(i *invitation.Invitation) error {

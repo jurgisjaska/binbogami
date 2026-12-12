@@ -17,6 +17,7 @@ import (
 	"github.com/jurgisjaska/binbogami/internal/api"
 	"github.com/jurgisjaska/binbogami/internal/api/token"
 	userdb "github.com/jurgisjaska/binbogami/internal/database/user"
+	"github.com/jurgisjaska/binbogami/internal/database/user/password"
 	v1 "github.com/jurgisjaska/binbogami/internal/handlers/v1"
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
@@ -27,9 +28,13 @@ type mockUserRepository struct {
 	users          map[uuid.UUID]*userdb.User
 	failOnFind     bool
 	failOnFindMany bool
+	failOnCreate   bool
 	failOnUpdate   bool
+	failOnDelete   bool
 	lastRequest    *api.Request
+	lastCreated    *userdb.User
 	lastUpdated    *userdb.User
+	lastDeleted    *userdb.User
 }
 
 func (m *mockUserRepository) Find(id uuid.UUID) (*userdb.User, error) {
@@ -56,8 +61,26 @@ func (m *mockUserRepository) FindActive(id uuid.UUID) (*userdb.User, error) {
 
 func (m *mockUserRepository) FindActiveByEmail(e string) (*userdb.User, error)     { return nil, nil }
 func (m *mockUserRepository) FindNotDeletedByEmail(e string) (*userdb.User, error) { return nil, nil }
-func (m *mockUserRepository) FindByEmail(e string) (*userdb.User, error)           { return nil, nil }
-func (m *mockUserRepository) Create(u *userdb.User) error                          { return nil }
+func (m *mockUserRepository) FindByEmail(e string) (*userdb.User, error) {
+	for _, u := range m.users {
+		if strings.EqualFold(u.Email, e) {
+			return u, nil
+		}
+	}
+	return nil, errors.New("user not found")
+}
+func (m *mockUserRepository) Create(u *userdb.User) error {
+	if m.failOnCreate {
+		return errors.New("database error creating user")
+	}
+	if m.users == nil {
+		m.users = map[uuid.UUID]*userdb.User{}
+	}
+	copyEntity := *u
+	m.users[u.ID] = &copyEntity
+	m.lastCreated = &copyEntity
+	return nil
+}
 func (m *mockUserRepository) Update(u *userdb.User) error {
 	if m.failOnUpdate {
 		return errors.New("database error updating user")
@@ -71,6 +94,18 @@ func (m *mockUserRepository) Update(u *userdb.User) error {
 	return nil
 }
 func (m *mockUserRepository) UpdatePassword(u *userdb.User) error { return nil }
+func (m *mockUserRepository) Delete(u *userdb.User) error {
+	if m.failOnDelete {
+		return errors.New("database error deleting user")
+	}
+	if m.users == nil {
+		m.users = map[uuid.UUID]*userdb.User{}
+	}
+	copyEntity := *u
+	m.users[u.ID] = &copyEntity
+	m.lastDeleted = &copyEntity
+	return nil
+}
 
 func (m *mockUserRepository) FindMany(request *api.Request) (*userdb.Users, int, error) {
 	m.lastRequest = request
@@ -780,6 +815,531 @@ func TestUserUpdate(t *testing.T) {
 			}
 			if tt.verify != nil {
 				tt.verify(t, repo, fixtures[jackID], rec.Body.Bytes())
+			}
+		})
+	}
+}
+
+type mockPasswordResetRepository struct {
+	failOnCreate bool
+	lastCreated  *password.Reset
+}
+
+func (m *mockPasswordResetRepository) Create(pr *password.Reset) error {
+	if m.failOnCreate {
+		return errors.New("database error creating password reset")
+	}
+	copyReset := *pr
+	m.lastCreated = &copyReset
+	return nil
+}
+
+func (m *mockPasswordResetRepository) Find(id uuid.UUID) (*password.Reset, error) {
+	return nil, errors.New("not found")
+}
+
+func (m *mockPasswordResetRepository) FindManyByUser(u *userdb.User, limit int) (*password.Resets, error) {
+	empty := password.Resets{}
+	return &empty, nil
+}
+
+func (m *mockPasswordResetRepository) Update(pr *password.Reset) error {
+	return nil
+}
+
+type mockUserMailer struct {
+	failOnSend bool
+	sentUser   *userdb.User
+	sentReset  *password.Reset
+}
+
+func (m *mockUserMailer) SendResetPassword(u *userdb.User, pr *password.Reset) error {
+	if m.failOnSend {
+		return errors.New("smtp connection failed")
+	}
+	uCopy := *u
+	prCopy := *pr
+	m.sentUser = &uCopy
+	m.sentReset = &prCopy
+	return nil
+}
+
+func TestUserCreate(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	now := time.Date(2026, 2, 5, 13, 12, 16, 0, time.UTC)
+
+	jackID := uuid.MustParse("05e7257a-b21c-11ee-9a7a-5ab75f0c1cab")   // RoleOwner (6)
+	carterID := uuid.MustParse("1adcdaf6-b21c-11ee-9a7a-5ab75f0c1cab") // RoleAdmin (4)
+	danielID := uuid.MustParse("2b63b228-b21c-11ee-9a7a-5ab75f0c1cab") // RoleDefault (1)
+	landryID := uuid.MustParse("3c74c339-c32d-11ee-9a7a-5ab75f0c1cab") // RoleManager (5)
+	billingID := uuid.MustParse("4d85d440-d43e-11ee-9a7a-5ab75f0c1cab")
+
+	managerUser := &userdb.User{
+		ID:          landryID,
+		Email:       "hank.landry@sgc.example.com",
+		Name:        "Hank",
+		Surname:     "Landry",
+		Role:        userdb.RoleManager,
+		CreatedAt:   now,
+		ConfirmedAt: &now,
+	}
+	billingUser := &userdb.User{
+		ID:          billingID,
+		Email:       "walter.harriman@sgc.example.com",
+		Name:        "Walter",
+		Surname:     "Harriman",
+		Role:        userdb.RoleBilling,
+		CreatedAt:   now,
+		ConfirmedAt: &now,
+	}
+
+	tests := []struct {
+		name           string
+		payload        string
+		actor          func(fixtures map[uuid.UUID]*userdb.User) *userdb.User
+		failOnCreate   bool
+		failOnReset    bool
+		failOnMail     bool
+		expectedStatus int
+		expectInBody   []string
+		notInBody      []string
+		verify         func(t *testing.T, repo *mockUserRepository, resetRepo *mockPasswordResetRepository, mailer *mockUserMailer, body []byte)
+	}{
+		{
+			name:           "Owner creates default user with trimmed fields and onboarding password reset email",
+			payload:        `{"email":"  George.Hammond@sgc.example.com  ","name":"  George  ","surname":"  Hammond  ","position":"  Major General  "}`,
+			actor:          func(f map[uuid.UUID]*userdb.User) *userdb.User { return f[jackID] },
+			expectedStatus: http.StatusOK,
+			expectInBody: []string{
+				"george.hammond@sgc.example.com",
+				"George",
+				"Hammond",
+				"Major General",
+				"confirmed_at",
+			},
+			notInBody: []string{"password", "salt"},
+			verify: func(t *testing.T, repo *mockUserRepository, resetRepo *mockPasswordResetRepository, mailer *mockUserMailer, body []byte) {
+				require.NotNil(t, repo.lastCreated)
+				assert.Equal(t, "george.hammond@sgc.example.com", repo.lastCreated.Email)
+				assert.Equal(t, "George", repo.lastCreated.Name)
+				assert.Equal(t, "Hammond", repo.lastCreated.Surname)
+				require.NotNil(t, repo.lastCreated.Position)
+				assert.Equal(t, "Major General", *repo.lastCreated.Position)
+				assert.Equal(t, userdb.RoleDefault, repo.lastCreated.Role)
+				assert.Len(t, repo.lastCreated.Salt, 16)
+				assert.NotEmpty(t, repo.lastCreated.Password)
+				assert.NotNil(t, repo.lastCreated.ConfirmedAt)
+
+				require.NotNil(t, resetRepo.lastCreated)
+				assert.Equal(t, repo.lastCreated.ID, resetRepo.lastCreated.UserID)
+				assert.True(t, resetRepo.lastCreated.ExpireAt.After(resetRepo.lastCreated.CreatedAt.Add(23*time.Hour)))
+
+				require.NotNil(t, mailer.sentUser)
+				require.NotNil(t, mailer.sentReset)
+				assert.Equal(t, repo.lastCreated.ID, mailer.sentUser.ID)
+				assert.Equal(t, resetRepo.lastCreated.ID, mailer.sentReset.ID)
+
+				var resp struct {
+					Status string      `json:"status"`
+					Data   userdb.User `json:"data"`
+				}
+				require.NoError(t, json.Unmarshal(body, &resp))
+				assert.Equal(t, "success", resp.Status)
+				assert.Equal(t, repo.lastCreated.ID, resp.Data.ID)
+				assert.Equal(t, userdb.RoleDefault, resp.Data.Role)
+			},
+		},
+		{
+			name:           "Owner can assign RoleOwner",
+			payload:        `{"email":"thor.asgard@sgc.example.com","name":"Thor","surname":"Asgard","role":6}`,
+			actor:          func(f map[uuid.UUID]*userdb.User) *userdb.User { return f[jackID] },
+			expectedStatus: http.StatusOK,
+			verify: func(t *testing.T, repo *mockUserRepository, _ *mockPasswordResetRepository, _ *mockUserMailer, _ []byte) {
+				require.NotNil(t, repo.lastCreated)
+				assert.Equal(t, userdb.RoleOwner, repo.lastCreated.Role)
+			},
+		},
+		{
+			name:           "Manager can assign RoleAdmin",
+			payload:        `{"email":"elizabeth.weir@sgc.example.com","name":"Elizabeth","surname":"Weir","role":4}`,
+			actor:          func(_ map[uuid.UUID]*userdb.User) *userdb.User { return managerUser },
+			expectedStatus: http.StatusOK,
+			verify: func(t *testing.T, repo *mockUserRepository, _ *mockPasswordResetRepository, _ *mockUserMailer, _ []byte) {
+				require.NotNil(t, repo.lastCreated)
+				assert.Equal(t, userdb.RoleAdmin, repo.lastCreated.Role)
+			},
+		},
+		{
+			name:           "Manager cannot assign RoleManager",
+			payload:        `{"email":"elizabeth.weir@sgc.example.com","name":"Elizabeth","surname":"Weir","role":5}`,
+			actor:          func(_ map[uuid.UUID]*userdb.User) *userdb.User { return managerUser },
+			expectedStatus: http.StatusForbidden,
+			expectInBody:   []string{"cannot assign requested role"},
+		},
+		{
+			name:           "Manager cannot assign RoleOwner",
+			payload:        `{"email":"elizabeth.weir@sgc.example.com","name":"Elizabeth","surname":"Weir","role":6}`,
+			actor:          func(_ map[uuid.UUID]*userdb.User) *userdb.User { return managerUser },
+			expectedStatus: http.StatusForbidden,
+			expectInBody:   []string{"cannot assign requested role"},
+		},
+		{
+			name:           "Admin can assign RoleBilling",
+			payload:        `{"email":"rodney.mckay@sgc.example.com","name":"Rodney","surname":"McKay","position":"   ","role":3}`,
+			actor:          func(f map[uuid.UUID]*userdb.User) *userdb.User { return f[carterID] },
+			expectedStatus: http.StatusOK,
+			verify: func(t *testing.T, repo *mockUserRepository, _ *mockPasswordResetRepository, _ *mockUserMailer, _ []byte) {
+				require.NotNil(t, repo.lastCreated)
+				assert.Equal(t, userdb.RoleBilling, repo.lastCreated.Role)
+				assert.Nil(t, repo.lastCreated.Position)
+			},
+		},
+		{
+			name:           "Admin cannot assign RoleAdmin",
+			payload:        `{"email":"rodney.mckay@sgc.example.com","name":"Rodney","surname":"McKay","role":4}`,
+			actor:          func(f map[uuid.UUID]*userdb.User) *userdb.User { return f[carterID] },
+			expectedStatus: http.StatusForbidden,
+			expectInBody:   []string{"cannot assign requested role"},
+		},
+		{
+			name:           "Admin cannot assign RoleManager",
+			payload:        `{"email":"rodney.mckay@sgc.example.com","name":"Rodney","surname":"McKay","role":5}`,
+			actor:          func(f map[uuid.UUID]*userdb.User) *userdb.User { return f[carterID] },
+			expectedStatus: http.StatusForbidden,
+			expectInBody:   []string{"cannot assign requested role"},
+		},
+		{
+			name:           "Default user is forbidden",
+			payload:        `{"email":"george.hammond@sgc.example.com","name":"George","surname":"Hammond"}`,
+			actor:          func(f map[uuid.UUID]*userdb.User) *userdb.User { return f[danielID] },
+			expectedStatus: http.StatusForbidden,
+			expectInBody:   []string{"insufficient permissions"},
+		},
+		{
+			name:           "Billing user is forbidden",
+			payload:        `{"email":"george.hammond@sgc.example.com","name":"George","surname":"Hammond"}`,
+			actor:          func(_ map[uuid.UUID]*userdb.User) *userdb.User { return billingUser },
+			expectedStatus: http.StatusForbidden,
+			expectInBody:   []string{"insufficient permissions"},
+		},
+		{
+			name:           "Unauthenticated request returns 401",
+			payload:        `{"email":"george.hammond@sgc.example.com","name":"George","surname":"Hammond"}`,
+			actor:          nil,
+			expectedStatus: http.StatusUnauthorized,
+			expectInBody:   []string{v1.ErrorToken},
+		},
+		{
+			name:           "Malformed JSON returns 400",
+			payload:        `{"email":"george.hammond@sgc.example.com"`,
+			actor:          func(f map[uuid.UUID]*userdb.User) *userdb.User { return f[jackID] },
+			expectedStatus: http.StatusBadRequest,
+			expectInBody:   []string{"incorrect user data"},
+		},
+		{
+			name:           "Invalid email returns 422",
+			payload:        `{"email":"not-an-email","name":"George","surname":"Hammond"}`,
+			actor:          func(f map[uuid.UUID]*userdb.User) *userdb.User { return f[jackID] },
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectInBody:   []string{"incorrect user data"},
+		},
+		{
+			name:           "Invalid role out of range returns 422",
+			payload:        `{"email":"george.hammond@sgc.example.com","name":"George","surname":"Hammond","role":9}`,
+			actor:          func(f map[uuid.UUID]*userdb.User) *userdb.User { return f[jackID] },
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectInBody:   []string{"incorrect user data"},
+		},
+		{
+			name:           "Duplicate email returns 422",
+			payload:        `{"email":"samantha.carter@sgc.example.com","name":"Samantha","surname":"Carter"}`,
+			actor:          func(f map[uuid.UUID]*userdb.User) *userdb.User { return f[jackID] },
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectInBody:   []string{"email address already in use"},
+		},
+		{
+			name:           "Database error creating user returns 500",
+			payload:        `{"email":"george.hammond@sgc.example.com","name":"George","surname":"Hammond"}`,
+			actor:          func(f map[uuid.UUID]*userdb.User) *userdb.User { return f[jackID] },
+			failOnCreate:   true,
+			expectedStatus: http.StatusInternalServerError,
+			expectInBody:   []string{"failed to create user"},
+		},
+		{
+			name:           "Database error creating password reset returns 500",
+			payload:        `{"email":"george.hammond@sgc.example.com","name":"George","surname":"Hammond"}`,
+			actor:          func(f map[uuid.UUID]*userdb.User) *userdb.User { return f[jackID] },
+			failOnReset:    true,
+			expectedStatus: http.StatusInternalServerError,
+			expectInBody:   []string{"failed to create password reset token"},
+		},
+		{
+			name:           "Mailer failure returns 500",
+			payload:        `{"email":"george.hammond@sgc.example.com","name":"George","surname":"Hammond"}`,
+			actor:          func(f map[uuid.UUID]*userdb.User) *userdb.User { return f[jackID] },
+			failOnMail:     true,
+			expectedStatus: http.StatusInternalServerError,
+			expectInBody:   []string{"failed to send password reset email"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixtures := createUserTestFixtures()
+			repo := &mockUserRepository{
+				users:        fixtures,
+				failOnCreate: tt.failOnCreate,
+			}
+			resetRepo := &mockPasswordResetRepository{failOnCreate: tt.failOnReset}
+			mailer := &mockUserMailer{failOnSend: tt.failOnMail}
+
+			e := echo.New()
+			e.Validator = &api.Validator{Validator: validator.New()}
+			g := e.Group("/v1")
+			if tt.actor != nil {
+				actor := tt.actor(fixtures)
+				g.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+					return func(c *echo.Context) error {
+						v1.SetActiveUser(c, actor)
+						return next(c)
+					}
+				})
+			}
+
+			h := &User{
+				echo:          g,
+				repository:    repo,
+				passwordReset: resetRepo,
+				mailer:        mailer,
+				secret:        "sgc-test-secret",
+				auditlog:      logger,
+			}
+			h.initialize()
+
+			req := httptest.NewRequest(http.MethodPost, "/v1/users", strings.NewReader(tt.payload))
+			req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+			req.Header.Set("User-Agent", "SGC-Terminal/1.0")
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.expectedStatus, rec.Code)
+			for _, exp := range tt.expectInBody {
+				assert.Contains(t, rec.Body.String(), exp)
+			}
+			for _, notExp := range tt.notInBody {
+				assert.NotContains(t, rec.Body.String(), notExp)
+			}
+			if tt.verify != nil {
+				tt.verify(t, repo, resetRepo, mailer, rec.Body.Bytes())
+			}
+		})
+	}
+}
+
+func TestUserDestroy(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	now := time.Date(2026, 2, 5, 13, 12, 16, 0, time.UTC)
+
+	jackID := uuid.MustParse("05e7257a-b21c-11ee-9a7a-5ab75f0c1cab")    // RoleOwner (6)
+	carterID := uuid.MustParse("1adcdaf6-b21c-11ee-9a7a-5ab75f0c1cab")  // RoleAdmin (4)
+	danielID := uuid.MustParse("2b63b228-b21c-11ee-9a7a-5ab75f0c1cab")  // RoleDefault (1)
+	jonasID := uuid.MustParse("68b329da-9893-4d34-9d6b-549302554020")   // Deleted
+	landryID := uuid.MustParse("3c74c339-c32d-11ee-9a7a-5ab75f0c1cab")  // RoleManager (5)
+	thorID := uuid.MustParse("5e96e551-e54f-11ee-9a7a-5ab75f0c1cab")    // RoleOwner (6)
+	fraiserID := uuid.MustParse("7c8f9a0b-1234-4567-8901-abcdef123456") // RoleAdmin (4)
+
+	buildFixtures := func() map[uuid.UUID]*userdb.User {
+		f := createUserTestFixtures()
+		f[landryID] = &userdb.User{
+			ID:          landryID,
+			Email:       "hank.landry@sgc.example.com",
+			Name:        "Hank",
+			Surname:     "Landry",
+			Role:        userdb.RoleManager,
+			CreatedAt:   now,
+			ConfirmedAt: &now,
+		}
+		f[thorID] = &userdb.User{
+			ID:          thorID,
+			Email:       "thor.asgard@sgc.example.com",
+			Name:        "Thor",
+			Surname:     "Asgard",
+			Role:        userdb.RoleOwner,
+			CreatedAt:   now,
+			ConfirmedAt: &now,
+		}
+		f[fraiserID] = &userdb.User{
+			ID:          fraiserID,
+			Email:       "janet.fraiser@sgc.example.com",
+			Name:        "Janet",
+			Surname:     "Fraiser",
+			Role:        userdb.RoleAdmin,
+			CreatedAt:   now,
+			ConfirmedAt: &now,
+		}
+		return f
+	}
+
+	tests := []struct {
+		name           string
+		paramID        string
+		actorID        *uuid.UUID
+		failOnDelete   bool
+		expectedStatus int
+		expectInBody   []string
+		verify         func(t *testing.T, repo *mockUserRepository, body []byte)
+	}{
+		{
+			name:           "Admin deletes lower-role user",
+			paramID:        danielID.String(),
+			actorID:        &carterID,
+			expectedStatus: http.StatusOK,
+			expectInBody:   []string{danielID.String(), "daniel.jackson@sgc.example.com", "deleted_at"},
+			verify: func(t *testing.T, repo *mockUserRepository, body []byte) {
+				require.NotNil(t, repo.lastDeleted)
+				assert.Equal(t, danielID, repo.lastDeleted.ID)
+				assert.NotNil(t, repo.lastDeleted.DeletedAt)
+			},
+		},
+		{
+			name:           "Admin cannot delete another Admin",
+			paramID:        fraiserID.String(),
+			actorID:        &carterID,
+			expectedStatus: http.StatusForbidden,
+			expectInBody:   []string{"cannot delete user with requested role"},
+		},
+		{
+			name:           "Admin cannot delete Manager",
+			paramID:        landryID.String(),
+			actorID:        &carterID,
+			expectedStatus: http.StatusForbidden,
+			expectInBody:   []string{"cannot delete user with requested role"},
+		},
+		{
+			name:           "Manager deletes Admin",
+			paramID:        carterID.String(),
+			actorID:        &landryID,
+			expectedStatus: http.StatusOK,
+			verify: func(t *testing.T, repo *mockUserRepository, _ []byte) {
+				require.NotNil(t, repo.lastDeleted)
+				assert.Equal(t, carterID, repo.lastDeleted.ID)
+				assert.NotNil(t, repo.lastDeleted.DeletedAt)
+			},
+		},
+		{
+			name:           "Manager cannot delete Owner",
+			paramID:        jackID.String(),
+			actorID:        &landryID,
+			expectedStatus: http.StatusForbidden,
+			expectInBody:   []string{"cannot delete user with requested role"},
+		},
+		{
+			name:           "Owner deletes another Owner",
+			paramID:        thorID.String(),
+			actorID:        &jackID,
+			expectedStatus: http.StatusOK,
+			verify: func(t *testing.T, repo *mockUserRepository, _ []byte) {
+				require.NotNil(t, repo.lastDeleted)
+				assert.Equal(t, thorID, repo.lastDeleted.ID)
+				assert.NotNil(t, repo.lastDeleted.DeletedAt)
+			},
+		},
+		{
+			name:           "Owner cannot delete own account",
+			paramID:        jackID.String(),
+			actorID:        &jackID,
+			expectedStatus: http.StatusForbidden,
+			expectInBody:   []string{"cannot delete own account"},
+		},
+		{
+			name:           "Admin cannot delete own account",
+			paramID:        carterID.String(),
+			actorID:        &carterID,
+			expectedStatus: http.StatusForbidden,
+			expectInBody:   []string{"cannot delete own account"},
+		},
+		{
+			name:           "Default user is forbidden",
+			paramID:        carterID.String(),
+			actorID:        &danielID,
+			expectedStatus: http.StatusForbidden,
+			expectInBody:   []string{"insufficient permissions"},
+		},
+		{
+			name:           "Unauthenticated request returns 401",
+			paramID:        danielID.String(),
+			actorID:        nil,
+			expectedStatus: http.StatusUnauthorized,
+			expectInBody:   []string{v1.ErrorToken},
+		},
+		{
+			name:           "Invalid UUID returns 400",
+			paramID:        "not-a-uuid",
+			actorID:        &jackID,
+			expectedStatus: http.StatusBadRequest,
+			expectInBody:   []string{"incorrect user"},
+		},
+		{
+			name:           "Already deleted user returns 404",
+			paramID:        jonasID.String(),
+			actorID:        &jackID,
+			expectedStatus: http.StatusNotFound,
+			expectInBody:   []string{"user not found"},
+		},
+		{
+			name:           "Non-existent user returns 404",
+			paramID:        "99999999-9999-4999-8999-999999999999",
+			actorID:        &jackID,
+			expectedStatus: http.StatusNotFound,
+			expectInBody:   []string{"user not found"},
+		},
+		{
+			name:           "Database error returns 500",
+			paramID:        danielID.String(),
+			actorID:        &jackID,
+			failOnDelete:   true,
+			expectedStatus: http.StatusInternalServerError,
+			expectInBody:   []string{"failed to delete user"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixtures := buildFixtures()
+			repo := &mockUserRepository{
+				users:        fixtures,
+				failOnDelete: tt.failOnDelete,
+			}
+
+			e := echo.New()
+			g := e.Group("/v1")
+			if tt.actorID != nil {
+				actor := fixtures[*tt.actorID]
+				g.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+					return func(c *echo.Context) error {
+						v1.SetActiveUser(c, actor)
+						return next(c)
+					}
+				})
+			}
+
+			h := &User{
+				echo:       g,
+				repository: repo,
+				auditlog:   logger,
+			}
+			h.initialize()
+
+			req := httptest.NewRequest(http.MethodDelete, "/v1/users/"+tt.paramID, nil)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.expectedStatus, rec.Code)
+			for _, exp := range tt.expectInBody {
+				assert.Contains(t, rec.Body.String(), exp)
+			}
+			if tt.verify != nil {
+				tt.verify(t, repo, rec.Body.Bytes())
 			}
 		})
 	}

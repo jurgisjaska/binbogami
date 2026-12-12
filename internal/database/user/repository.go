@@ -21,6 +21,7 @@ type (
 		Create(u *User) error
 		Update(u *User) error
 		UpdatePassword(u *User) error
+		Delete(u *User) error
 	}
 
 	Repository struct {
@@ -167,6 +168,20 @@ func (r *Repository) Update(u *User) error {
 
 func (r *Repository) UpdatePassword(u *User) error {
 	_, err := r.database.NamedExec(`UPDATE users SET password = :password WHERE id = :id`, u)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// Delete soft-deletes a non-deleted user in the database by setting deleted_at.
+func (r *Repository) Delete(u *User) error {
+	_, err := r.database.NamedExec(`
+		UPDATE users
+		SET deleted_at = :deleted_at
+		WHERE id = :id AND deleted_at IS NULL
+	`, u)
 	if err != nil {
 		return err
 	}

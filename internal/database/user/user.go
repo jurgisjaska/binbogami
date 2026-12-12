@@ -36,6 +36,32 @@ type (
 	Users []User
 )
 
+// IsValidRole reports whether role is one of the defined platform roles.
+func IsValidRole(role int) bool {
+	return role >= RoleDefault && role <= RoleOwner
+}
+
+// HasMinRole reports whether the user holds at least the given role level.
+func (u *User) HasMinRole(minRole int) bool {
+	return u != nil && u.Role >= minRole
+}
+
+// CanAssignRole reports whether the user is permitted to assign targetRole to another user.
+// Only administrators and higher roles may assign roles:
+// owners can assign any valid role (including RoleOwner), while other privileged roles
+// can only assign roles strictly below their own.
+func (u *User) CanAssignRole(targetRole int) bool {
+	if u == nil || !IsValidRole(targetRole) || u.Role < RoleAdmin {
+		return false
+	}
+
+	if u.Role == RoleOwner {
+		return targetRole <= RoleOwner
+	}
+
+	return targetRole < u.Role
+}
+
 // SelectColumns returns SQL select expressions for public user fields
 // aliased under the given sqlx struct tag prefix.
 func SelectColumns(alias, prefix string) []string {

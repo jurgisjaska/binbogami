@@ -16,6 +16,7 @@ import (
 	userdb "github.com/jurgisjaska/binbogami/internal/database/user"
 	"github.com/jurgisjaska/binbogami/internal/handlers/v1/user"
 	audithandler "github.com/jurgisjaska/binbogami/internal/service/log"
+	"github.com/jurgisjaska/binbogami/internal/service/mail"
 	"github.com/jurgisjaska/binbogami/internal/service/storage"
 	echojwt "github.com/labstack/echo-jwt/v5"
 	"github.com/labstack/echo/v5"
@@ -23,8 +24,9 @@ import (
 )
 
 // User service provides user management functionality,
-// including listing user accounts, showing and editing user profiles,
-// managing profile pictures, and managing user configuration.
+// including listing and creating user accounts, managing invitations,
+// showing and editing user profiles, managing profile pictures,
+// and managing user configuration.
 
 func main() {
 	log.Println("starting user service")
@@ -76,7 +78,9 @@ func main() {
 	r := userdb.CreateUser(database)
 	g.Use(mw.UserActive(r))
 
-	user.CreateUser(g, database, s3Storage, auditlog)
+	mailer := mail.CreateMailer(config)
+	user.CreateUser(g, database, s3Storage, mailer, config.Secret, auditlog)
+	user.CreateInvitation(g, database, mailer, auditlog)
 	user.CreateConfiguration(g, database)
 
 	if err := openapi.Register(e, openapi.User); err != nil {

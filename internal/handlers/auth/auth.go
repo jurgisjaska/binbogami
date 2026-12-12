@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"fmt"
 	"log/slog"
 
 	"github.com/jmoiron/sqlx"
@@ -11,7 +10,6 @@ import (
 	"github.com/jurgisjaska/binbogami/internal/database/user/invitation"
 	"github.com/jurgisjaska/binbogami/internal/database/user/password"
 	"github.com/labstack/echo/v5"
-	"golang.org/x/crypto/bcrypt"
 )
 
 const (
@@ -64,24 +62,12 @@ func (h *Auth) initialize() *Auth {
 }
 
 // hashPassword creates a new password hash using bcrypt.
-func (h *Auth) hashPassword(password string, salt string) (string, error) {
-	p := h.buildPassword(password, salt)
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(p), bcrypt.DefaultCost)
-	if err != nil {
-		return "", err
-	}
-
-	return string(hashedPassword), nil
+func (h *Auth) hashPassword(plain string, salt string) (string, error) {
+	return password.Hash(plain, salt, h.configuration.Secret)
 }
 
-func (h *Auth) buildPassword(password string, salt string) string {
-	p := fmt.Sprintf("%s%s%s", password, salt, h.configuration.Secret)
-
-	if len(p) > 71 {
-		p = p[:71]
-	}
-
-	return p
+func (h *Auth) buildPassword(plain string, salt string) string {
+	return password.Build(plain, salt, h.configuration.Secret)
 }
 
 // CreateAuth creates a new instance of the Auth handlers and initializes it.

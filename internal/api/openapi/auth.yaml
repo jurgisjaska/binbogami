@@ -504,65 +504,6 @@ components:
         metadata:
           $ref: './common.yaml#/components/schemas/ResponseMetadata'
 
-    Invitation:
-      type: object
-      description: Registration invitation sent to a prospective user.
-      required:
-        - id
-        - email
-        - role
-        - created_by
-        - user_id
-        - created_at
-        - opened_at
-        - deleted_at
-        - expired_at
-      properties:
-        id:
-          type: string
-          format: uuid
-          nullable: true
-          example: a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
-        email:
-          type: string
-          format: email
-          example: george.hammond@sgc.example.com
-        role:
-          type: integer
-          nullable: true
-          minimum: 1
-          maximum: 6
-          description: Optional role assigned to the user on signup (`1=default, 2=readonly, 3=billing, 4=admin, 5=manager, 6=owner`).
-          example: 4
-        created_by:
-          type: string
-          format: uuid
-          nullable: true
-          example: 05e7257a-b21c-11ee-9a7a-5ab75f0c1cab
-        user_id:
-          type: string
-          format: uuid
-          nullable: true
-          example: null
-        created_at:
-          type: string
-          format: date-time
-          example: "2026-01-15T10:30:00Z"
-        opened_at:
-          type: string
-          format: date-time
-          nullable: true
-          example: "2026-01-15T10:31:00Z"
-        deleted_at:
-          type: string
-          format: date-time
-          nullable: true
-          example: null
-        expired_at:
-          type: string
-          format: date-time
-          example: "2026-01-16T10:30:00Z"
-
     InvitationSuccessResponse:
       type: object
       required:
@@ -576,6 +517,6 @@ components:
             - success
           example: success
         data:
-          $ref: '#/components/schemas/Invitation'
+          $ref: './common.yaml#/components/schemas/Invitation'
         metadata:
           $ref: './common.yaml#/components/schemas/ResponseMetadata'

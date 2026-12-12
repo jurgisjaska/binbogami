@@ -8,8 +8,12 @@ import (
 	"github.com/jurgisjaska/binbogami/internal/database/user"
 )
 
-// DefaultPasswordResetDuration is a constant representing the password reset duration in hours
+// DefaultPasswordResetDuration is a constant representing the password reset duration in hours.
 const DefaultPasswordResetDuration = 2
+
+// DefaultOnboardingResetDuration is the validity window in hours for password reset tokens
+// issued when an administrator creates a new user account directly.
+const DefaultOnboardingResetDuration = 24
 
 type (
 	// Reset represents a data structure for storing information about a password reset.
