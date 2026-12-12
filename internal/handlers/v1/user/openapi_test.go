@@ -84,7 +84,8 @@ func TestUserOpenAPIRouteParity(t *testing.T) {
 
 	e := echo.New()
 	g := e.Group("/v1")
-	CreateUser(g, &sqlx.DB{}, &mockStorage{}, slog.New(slog.DiscardHandler))
+	CreateUser(g, &sqlx.DB{}, &mockStorage{}, &mockUserMailer{}, "sgc-secret", slog.New(slog.DiscardHandler))
+	CreateInvitation(g, &sqlx.DB{}, &mockInvitationMailer{}, slog.New(slog.DiscardHandler))
 	CreateConfiguration(g, &sqlx.DB{})
 
 	echoRoutes := make(map[string]struct{})
@@ -112,7 +113,10 @@ func TestUserOpenAPIContract(t *testing.T) {
 	const baseURL = "http://localhost:8103"
 	jackID := uuid.MustParse("05e7257a-b21c-11ee-9a7a-5ab75f0c1cab")
 	carterID := uuid.MustParse("1adcdaf6-b21c-11ee-9a7a-5ab75f0c1cab")
+	danielID := uuid.MustParse("2b63b228-b21c-11ee-9a7a-5ab75f0c1cab")
 	missingID := "99999999-9999-4999-8999-999999999999"
+	pendingInvID := "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
+	adminInvID := "0685f091-63c3-4d24-8765-e35680621101"
 	jackPic := "pictures/05e7257a-b21c-11ee-9a7a-5ab75f0c1cab/avatar.png"
 
 	fixturesWithPicture := func() map[uuid.UUID]*userdb.User {
@@ -135,6 +139,10 @@ func TestUserOpenAPIContract(t *testing.T) {
 		buildReq        func(t *testing.T) (*http.Request, []byte)
 		authUserID      *uuid.UUID
 		mockRepo        *mockUserRepository
+		mockResetRepo   *mockPasswordResetRepository
+		mockUserMail    *mockUserMailer
+		mockInvRepo     *mockInvitationRepository
+		mockInvMail     *mockInvitationMailer
 		mockStore       *mockStorage
 		mockConfigRepo  *mockConfigurationRepository
 		maxPictureBytes int64
@@ -176,6 +184,358 @@ func TestUserOpenAPIContract(t *testing.T) {
 			},
 			authUserID:      &jackID,
 			mockRepo:        &mockUserRepository{failOnFindMany: true},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusInternalServerError,
+			validateRequest: true,
+		},
+		{
+			name: "POST /v1/users 200 owner creates user",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				body := []byte(`{"email":"george.hammond@sgc.example.com","name":"George","surname":"Hammond","position":"Major General","role":4}`)
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/users", bytes.NewReader(body))
+				req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, body
+			},
+			authUserID:      &jackID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusOK,
+			validateRequest: true,
+		},
+		{
+			name: "POST /v1/users 200 owner creates user with null role defaulting to default",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				body := []byte(`{"email":"hank.landry@sgc.example.com","name":"Hank","surname":"Landry","role":null}`)
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/users", bytes.NewReader(body))
+				req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, body
+			},
+			authUserID:      &jackID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusOK,
+			validateRequest: true,
+		},
+		{
+			name: "POST /v1/users 400 malformed JSON",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				body := []byte(`{"email":"george.hammond@sgc.example.com"`)
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/users", bytes.NewReader(body))
+				req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, body
+			},
+			authUserID:      &jackID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusBadRequest,
+			validateRequest: false,
+		},
+		{
+			name: "POST /v1/users 401 unauthenticated",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				body := []byte(`{"email":"george.hammond@sgc.example.com","name":"George","surname":"Hammond"}`)
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/users", bytes.NewReader(body))
+				req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+				return req, body
+			},
+			authUserID:      nil,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusUnauthorized,
+			validateRequest: false,
+		},
+		{
+			name: "POST /v1/users 403 non-admin forbidden",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				body := []byte(`{"email":"george.hammond@sgc.example.com","name":"George","surname":"Hammond"}`)
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/users", bytes.NewReader(body))
+				req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, body
+			},
+			authUserID:      &danielID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusForbidden,
+			validateRequest: true,
+		},
+		{
+			name: "POST /v1/users 403 admin cannot assign admin role",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				body := []byte(`{"email":"george.hammond@sgc.example.com","name":"George","surname":"Hammond","role":4}`)
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/users", bytes.NewReader(body))
+				req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, body
+			},
+			authUserID:      &carterID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusForbidden,
+			validateRequest: true,
+		},
+		{
+			name: "POST /v1/users 422 duplicate email",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				body := []byte(`{"email":"samantha.carter@sgc.example.com","name":"Samantha","surname":"Carter"}`)
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/users", bytes.NewReader(body))
+				req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, body
+			},
+			authUserID:      &jackID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusUnprocessableEntity,
+			validateRequest: true,
+		},
+		{
+			name: "POST /v1/users 500 mailer failure",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				body := []byte(`{"email":"george.hammond@sgc.example.com","name":"George","surname":"Hammond"}`)
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/users", bytes.NewReader(body))
+				req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, body
+			},
+			authUserID:      &jackID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockUserMail:    &mockUserMailer{failOnSend: true},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusInternalServerError,
+			validateRequest: true,
+		},
+		{
+			name: "GET /v1/users/invitations 200 paginated list",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodGet, baseURL+"/v1/users/invitations?status=pending&page=1&limit=25", nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &carterID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockInvRepo:     &mockInvitationRepository{invitations: createInvitationTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusOK,
+			validateRequest: true,
+		},
+		{
+			name: "GET /v1/users/invitations 401 unauthenticated",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				return httptest.NewRequest(http.MethodGet, baseURL+"/v1/users/invitations", nil), nil
+			},
+			authUserID:      nil,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockInvRepo:     &mockInvitationRepository{invitations: createInvitationTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusUnauthorized,
+			validateRequest: false,
+		},
+		{
+			name: "GET /v1/users/invitations 403 non-admin forbidden",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodGet, baseURL+"/v1/users/invitations", nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &danielID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockInvRepo:     &mockInvitationRepository{invitations: createInvitationTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusForbidden,
+			validateRequest: true,
+		},
+		{
+			name: "GET /v1/users/invitations 500 database error",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodGet, baseURL+"/v1/users/invitations", nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &jackID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockInvRepo:     &mockInvitationRepository{failOnFindMany: true},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusInternalServerError,
+			validateRequest: true,
+		},
+		{
+			name: "POST /v1/users/invitations 200 creates invitation",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				body := []byte(`{"email":"walter.harriman@sgc.example.com","role":3}`)
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/users/invitations", bytes.NewReader(body))
+				req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, body
+			},
+			authUserID:      &carterID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockInvRepo:     &mockInvitationRepository{invitations: createInvitationTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusOK,
+			validateRequest: true,
+		},
+		{
+			name: "POST /v1/users/invitations 400 malformed JSON",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				body := []byte(`{"email":"walter.harriman@sgc.example.com"`)
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/users/invitations", bytes.NewReader(body))
+				req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, body
+			},
+			authUserID:      &jackID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockInvRepo:     &mockInvitationRepository{invitations: createInvitationTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusBadRequest,
+			validateRequest: false,
+		},
+		{
+			name: "POST /v1/users/invitations 401 unauthenticated",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				body := []byte(`{"email":"walter.harriman@sgc.example.com","role":null}`)
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/users/invitations", bytes.NewReader(body))
+				req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+				return req, body
+			},
+			authUserID:      nil,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockInvRepo:     &mockInvitationRepository{invitations: createInvitationTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusUnauthorized,
+			validateRequest: false,
+		},
+		{
+			name: "POST /v1/users/invitations 403 admin cannot assign admin role",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				body := []byte(`{"email":"walter.harriman@sgc.example.com","role":4}`)
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/users/invitations", bytes.NewReader(body))
+				req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, body
+			},
+			authUserID:      &carterID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockInvRepo:     &mockInvitationRepository{invitations: createInvitationTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusForbidden,
+			validateRequest: true,
+		},
+		{
+			name: "POST /v1/users/invitations 422 active invitation exists",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				body := []byte(`{"email":"george.hammond@sgc.example.com","role":2}`)
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/users/invitations", bytes.NewReader(body))
+				req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, body
+			},
+			authUserID:      &jackID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockInvRepo:     &mockInvitationRepository{invitations: createInvitationTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusUnprocessableEntity,
+			validateRequest: true,
+		},
+		{
+			name: "POST /v1/users/invitations 500 mailer failure",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				body := []byte(`{"email":"walter.harriman@sgc.example.com"}`)
+				req := httptest.NewRequest(http.MethodPost, baseURL+"/v1/users/invitations", bytes.NewReader(body))
+				req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, body
+			},
+			authUserID:      &jackID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockInvRepo:     &mockInvitationRepository{invitations: createInvitationTestFixtures()},
+			mockInvMail:     &mockInvitationMailer{failOnSend: true},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusInternalServerError,
+			validateRequest: true,
+		},
+		{
+			name: "DELETE /v1/users/invitations/{id} 200 revokes invitation",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodDelete, baseURL+"/v1/users/invitations/"+pendingInvID, nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &carterID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockInvRepo:     &mockInvitationRepository{invitations: createInvitationTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusOK,
+			validateRequest: true,
+		},
+		{
+			name: "DELETE /v1/users/invitations/{id} 400 invalid UUID",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodDelete, baseURL+"/v1/users/invitations/not-a-uuid", nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &jackID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockInvRepo:     &mockInvitationRepository{invitations: createInvitationTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusBadRequest,
+			validateRequest: false,
+		},
+		{
+			name: "DELETE /v1/users/invitations/{id} 401 unauthenticated",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				return httptest.NewRequest(http.MethodDelete, baseURL+"/v1/users/invitations/"+pendingInvID, nil), nil
+			},
+			authUserID:      nil,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockInvRepo:     &mockInvitationRepository{invitations: createInvitationTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusUnauthorized,
+			validateRequest: false,
+		},
+		{
+			name: "DELETE /v1/users/invitations/{id} 403 admin cannot revoke admin invitation",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodDelete, baseURL+"/v1/users/invitations/"+adminInvID, nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &carterID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockInvRepo:     &mockInvitationRepository{invitations: createInvitationTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusForbidden,
+			validateRequest: true,
+		},
+		{
+			name: "DELETE /v1/users/invitations/{id} 404 not found",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodDelete, baseURL+"/v1/users/invitations/"+missingID, nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &jackID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockInvRepo:     &mockInvitationRepository{invitations: createInvitationTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusNotFound,
+			validateRequest: true,
+		},
+		{
+			name: "DELETE /v1/users/invitations/{id} 500 database error",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodDelete, baseURL+"/v1/users/invitations/"+pendingInvID, nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &jackID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockInvRepo:     &mockInvitationRepository{invitations: createInvitationTestFixtures(), failOnUpdate: true},
 			mockStore:       &mockStorage{},
 			wantStatus:      http.StatusInternalServerError,
 			validateRequest: true,
@@ -542,6 +902,95 @@ func TestUserOpenAPIContract(t *testing.T) {
 			validateRequest: true,
 		},
 		{
+			name: "DELETE /v1/users/{id} 200 deletes user",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodDelete, baseURL+"/v1/users/"+danielID.String(), nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &carterID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusOK,
+			validateRequest: true,
+		},
+		{
+			name: "DELETE /v1/users/{id} 400 invalid UUID",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodDelete, baseURL+"/v1/users/not-a-uuid", nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &jackID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusBadRequest,
+			validateRequest: false,
+		},
+		{
+			name: "DELETE /v1/users/{id} 401 unauthenticated",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				return httptest.NewRequest(http.MethodDelete, baseURL+"/v1/users/"+danielID.String(), nil), nil
+			},
+			authUserID:      nil,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusUnauthorized,
+			validateRequest: false,
+		},
+		{
+			name: "DELETE /v1/users/{id} 403 self deletion forbidden",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodDelete, baseURL+"/v1/users/"+jackID.String(), nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &jackID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusForbidden,
+			validateRequest: true,
+		},
+		{
+			name: "DELETE /v1/users/{id} 403 admin cannot delete owner",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodDelete, baseURL+"/v1/users/"+jackID.String(), nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &carterID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusForbidden,
+			validateRequest: true,
+		},
+		{
+			name: "DELETE /v1/users/{id} 404 not found",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodDelete, baseURL+"/v1/users/"+missingID, nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &jackID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures()},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusNotFound,
+			validateRequest: true,
+		},
+		{
+			name: "DELETE /v1/users/{id} 500 database failure",
+			buildReq: func(t *testing.T) (*http.Request, []byte) {
+				req := httptest.NewRequest(http.MethodDelete, baseURL+"/v1/users/"+danielID.String(), nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer sg1-token")
+				return req, nil
+			},
+			authUserID:      &jackID,
+			mockRepo:        &mockUserRepository{users: createUserTestFixtures(), failOnDelete: true},
+			mockStore:       &mockStorage{},
+			wantStatus:      http.StatusInternalServerError,
+			validateRequest: true,
+		},
+		{
 			name: "GET /v1/users/{id}/picture 200 inline PNG stream",
 			buildReq: func(t *testing.T) (*http.Request, []byte) {
 				req := httptest.NewRequest(http.MethodGet, baseURL+"/v1/users/"+jackID.String()+"/picture", nil)
@@ -675,14 +1124,42 @@ func TestUserOpenAPIContract(t *testing.T) {
 				})
 			}
 
+			resetRepo := tt.mockResetRepo
+			if resetRepo == nil {
+				resetRepo = &mockPasswordResetRepository{}
+			}
+			userMail := tt.mockUserMail
+			if userMail == nil {
+				userMail = &mockUserMailer{}
+			}
 			uh := &User{
 				echo:            g,
 				repository:      tt.mockRepo,
+				passwordReset:   resetRepo,
+				mailer:          userMail,
+				secret:          "sgc-test-secret",
 				storage:         tt.mockStore,
 				auditlog:        slog.New(slog.DiscardHandler),
 				maxPictureBytes: tt.maxPictureBytes,
 			}
 			uh.initialize()
+
+			invRepo := tt.mockInvRepo
+			if invRepo == nil {
+				invRepo = &mockInvitationRepository{invitations: createInvitationTestFixtures()}
+			}
+			invMail := tt.mockInvMail
+			if invMail == nil {
+				invMail = &mockInvitationMailer{}
+			}
+			ih := &Invitation{
+				echo:           g,
+				repository:     invRepo,
+				userRepository: tt.mockRepo,
+				mailer:         invMail,
+				auditlog:       slog.New(slog.DiscardHandler),
+			}
+			ih.initialize()
 
 			cfgRepo := tt.mockConfigRepo
 			if cfgRepo == nil {

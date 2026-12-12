@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Binbogami User Service API
   version: 1.0.0
-  description: User directory, profile inspection and self-editing, profile picture upload/streaming/deletion, and user configuration endpoints.
+  description: User directory, administrative user creation and invitation management, profile inspection and self-editing, profile picture upload/streaming/deletion, and user configuration endpoints.
 servers:
   - url: http://binbogami:8103
     description: Local User service (default .env.example host)
@@ -10,7 +10,9 @@ servers:
     description: Localhost User service
 tags:
   - name: Users
-    description: User directory and profile retrieval
+    description: User directory, administrative user creation, and profile retrieval
+  - name: Invitations
+    description: Administrative invitation listing, creation, and revocation
   - name: Profile
     description: Authenticated user's own profile and profile picture management
   - name: Configuration
@@ -50,6 +52,207 @@ paths:
                 $ref: './common.yaml#/components/schemas/ErrorResponse'
         "500":
           description: Internal server error retrieving users.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+    post:
+      tags:
+        - Users
+      summary: Create a new user account
+      description: |
+        Creates a confirmed user account directly on behalf of an administrator (role `4` or higher).
+        Generates a cryptographically random temporary password, stores its hash, creates a 24-hour password reset token,
+        and emails a password-reset link so the new user can set their own password.
+        Role assignment follows strict hierarchy rules: administrators and managers may only assign roles strictly below
+        their own, while owners (`6`) may assign any valid role (`1`–`6`). Defaults to `1` (`default`) when `role` is omitted.
+      operationId: createUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        "200":
+          description: User account created and password-reset email sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSuccessResponse'
+        "400":
+          description: Malformed JSON request body.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "403":
+          description: Caller is not an administrator (or higher), or attempted to assign a role not permitted by their role level.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "422":
+          description: Validation error or email address already in use.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error creating the user, issuing the password reset token, or sending the email.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+  /v1/users/invitations:
+    get:
+      tags:
+        - Invitations
+      summary: List platform invitations
+      description: |
+        Retrieves a paginated list of platform invitations for administrators (role `4` or higher).
+        Supports optional lifecycle `status` filtering (`any`, `pending`, `accepted`, `expired`, `revoked`),
+        case-insensitive substring search by `email`, and sorting by `email`, `role`, `created_at`, `opened_at`, or `expired_at`
+        (defaults to `created_at desc`).
+      operationId: listInvitations
+      parameters:
+        - $ref: './common.yaml#/components/parameters/PageParam'
+        - $ref: './common.yaml#/components/parameters/LimitParam'
+        - $ref: './common.yaml#/components/parameters/SortParam'
+        - $ref: './common.yaml#/components/parameters/OrderParam'
+        - $ref: './common.yaml#/components/parameters/SearchParam'
+        - $ref: '#/components/parameters/InvitationStatusParam'
+      responses:
+        "200":
+          description: Paginated list of invitations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationsSuccessResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "403":
+          description: Caller does not have administrator (or higher) privileges.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error retrieving invitations.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+    post:
+      tags:
+        - Invitations
+      summary: Create and email a user invitation
+      description: |
+        Creates a 24-hour signup invitation for the specified email address and sends the invitation email.
+        Requires administrator privileges (role `4` or higher). Administrators and managers may only assign roles strictly
+        below their own; owners (`6`) may assign any valid role (`1`–`6`). Defaults to `1` (`default`) when `role` is omitted.
+      operationId: createInvitation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInvitationRequest'
+      responses:
+        "200":
+          description: Invitation created and email sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationSuccessResponse'
+        "400":
+          description: Malformed JSON request body.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "403":
+          description: Caller is not an administrator (or higher), or attempted to assign a role not permitted by their role level.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "422":
+          description: Validation error, email already registered to an existing user, or an active invitation already exists for this email.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error persisting the invitation or sending the invitation email.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+  /v1/users/invitations/{id}:
+    delete:
+      tags:
+        - Invitations
+      summary: Revoke an active invitation
+      description: |
+        Soft-deletes an active (non-deleted, unexpired) invitation by UUID.
+        Requires administrator privileges (role `4` or higher) and permission to manage the invitation's assigned role.
+      operationId: revokeInvitation
+      parameters:
+        - $ref: '#/components/parameters/InvitationIDParam'
+      responses:
+        "200":
+          description: Invitation revoked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationSuccessResponse'
+        "400":
+          description: Invalid invitation UUID format.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "403":
+          description: Caller is not an administrator (or higher), or cannot manage an invitation for its assigned role.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "404":
+          description: Active invitation not found.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error revoking the invitation.
           content:
             application/json:
               schema:
@@ -277,6 +480,56 @@ paths:
               schema:
                 $ref: './common.yaml#/components/schemas/ErrorResponse'
 
+    delete:
+      tags:
+        - Users
+      summary: Soft-delete a user account by ID
+      description: |
+        Soft-deletes a non-deleted user account by setting `deleted_at`.
+        Requires administrator privileges (role `4` or higher) and blocks self-deletion.
+        Role hierarchy rules apply: administrators and managers may only delete users with roles strictly below their own,
+        while owners (`6`) may delete any other user.
+      operationId: deleteUser
+      parameters:
+        - $ref: '#/components/parameters/UserIDParam'
+      responses:
+        "200":
+          description: User account soft-deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSuccessResponse'
+        "400":
+          description: Invalid user UUID format.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "403":
+          description: Caller is not an administrator (or higher), attempted to delete their own account, or cannot delete a user with the target role.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "404":
+          description: Non-deleted user not found.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error soft-deleting the user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
   /v1/users/{id}/picture:
     get:
       tags:
@@ -375,6 +628,31 @@ components:
         type: boolean
         default: false
 
+    InvitationIDParam:
+      name: id
+      in: path
+      required: true
+      description: Invitation UUID.
+      schema:
+        type: string
+        format: uuid
+        example: a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
+
+    InvitationStatusParam:
+      name: status
+      in: query
+      required: false
+      description: Optional lifecycle filter for invitations. Defaults to returning all invitations (`any`).
+      schema:
+        type: string
+        enum:
+          - any
+          - pending
+          - accepted
+          - expired
+          - revoked
+        default: any
+
   responses:
     UserPictureStreamResponse:
       description: Profile picture binary content streamed from object storage.
@@ -425,6 +703,85 @@ components:
             format: binary
 
   schemas:
+    CreateUserRequest:
+      type: object
+      description: Payload for administrators to create a new user account directly.
+      required:
+        - email
+        - name
+        - surname
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 127
+          description: User's unique email address (trimmed and lowercased before validation).
+          example: george.hammond@sgc.example.com
+        name:
+          type: string
+          minLength: 3
+          maxLength: 63
+          description: User's given name (trimmed before validation).
+          example: George
+        surname:
+          type: string
+          minLength: 3
+          maxLength: 63
+          description: User's family name (trimmed before validation).
+          example: Hammond
+        position:
+          type: string
+          nullable: true
+          minLength: 3
+          maxLength: 63
+          description: Optional role title or position (trimmed; blank string or null stores null).
+          example: Major General
+        role:
+          type: integer
+          nullable: true
+          enum:
+            - 1
+            - 2
+            - 3
+            - 4
+            - 5
+            - 6
+          default: 1
+          description: |
+            Optional numeric role identifier (`1=default, 2=readonly, 3=billing, 4=admin, 5=manager, 6=owner`).
+            Defaults to `1` (`default`) when omitted or `null`.
+            Admins and managers may only assign roles strictly below their own; owners (`6`) may assign any valid role.
+          example: 1
+
+    CreateInvitationRequest:
+      type: object
+      description: Payload for administrators to create and email a platform invitation.
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 127
+          description: Invitee's email address (trimmed and lowercased before validation).
+          example: walter.harriman@sgc.example.com
+        role:
+          type: integer
+          nullable: true
+          enum:
+            - 1
+            - 2
+            - 3
+            - 4
+            - 5
+            - 6
+          default: 1
+          description: |
+            Optional numeric role identifier (`1=default, 2=readonly, 3=billing, 4=admin, 5=manager, 6=owner`).
+            Defaults to `1` (`default`) when omitted or `null`.
+            Admins and managers may only assign roles strictly below their own; owners (`6`) may assign any valid role.
+          example: 3
+
     UpdateProfileRequest:
       type: object
       description: Payload for editing the authenticated user's own profile.
@@ -574,5 +931,42 @@ components:
           example: success
         data:
           $ref: '#/components/schemas/ConfigurationPayload'
+        metadata:
+          $ref: './common.yaml#/components/schemas/ResponseMetadata'
+
+    InvitationSuccessResponse:
+      type: object
+      required:
+        - status
+        - data
+        - metadata
+      properties:
+        status:
+          type: string
+          enum:
+            - success
+          example: success
+        data:
+          $ref: './common.yaml#/components/schemas/Invitation'
+        metadata:
+          $ref: './common.yaml#/components/schemas/ResponseMetadata'
+
+    InvitationsSuccessResponse:
+      type: object
+      required:
+        - status
+        - data
+        - metadata
+      properties:
+        status:
+          type: string
+          enum:
+            - success
+          example: success
+        data:
+          type: array
+          nullable: true
+          items:
+            $ref: './common.yaml#/components/schemas/Invitation'
         metadata:
           $ref: './common.yaml#/components/schemas/ResponseMetadata'

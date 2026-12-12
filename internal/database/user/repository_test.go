@@ -519,3 +519,55 @@ func TestRepositoryUpdate(t *testing.T) {
 		})
 	}
 }
+
+func TestRepositoryDelete(t *testing.T) {
+	now := time.Date(2026, 2, 5, 13, 12, 16, 0, time.UTC)
+
+	tests := []struct {
+		name      string
+		user      *User
+		execErr   error
+		expectErr bool
+	}{
+		{
+			name: "Soft-deletes non-deleted user by setting deleted_at",
+			user: &User{
+				ID:        uuid.MustParse("2b63b228-b21c-11ee-9a7a-5ab75f0c1cab"),
+				DeletedAt: &now,
+			},
+		},
+		{
+			name: "Returns database error",
+			user: &User{
+				ID:        uuid.MustParse("2b63b228-b21c-11ee-9a7a-5ab75f0c1cab"),
+				DeletedAt: &now,
+			},
+			execErr:   errors.New("database delete error"),
+			expectErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			conn := &stubConn{execErr: tt.execErr}
+			db := sqlx.NewDb(sql.OpenDB(&stubConnector{conn: conn}), "mysql")
+			t.Cleanup(func() { _ = db.Close() })
+
+			repo := CreateUser(db)
+			err := repo.Delete(tt.user)
+
+			if tt.expectErr {
+				require.Error(t, err)
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Contains(t, conn.lastQuery, "UPDATE users")
+			assert.Contains(t, conn.lastQuery, "SET deleted_at = ?")
+			assert.Contains(t, conn.lastQuery, "WHERE id = ? AND deleted_at IS NULL")
+			require.Len(t, conn.lastArgs, 2)
+			assert.Equal(t, now, conn.lastArgs[0].Value)
+			assert.Equal(t, tt.user.ID.String(), conn.lastArgs[1].Value)
+		})
+	}
+}

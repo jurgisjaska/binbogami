@@ -73,6 +73,7 @@ func (m *mockUserRepository) UpdatePassword(u *user.User) error {
 	}
 	return nil
 }
+func (m *mockUserRepository) Delete(u *user.User) error { return nil }
 
 func TestSignin(t *testing.T) {
 	e := echo.New()

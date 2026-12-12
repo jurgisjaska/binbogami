@@ -54,6 +54,7 @@ func (m *mockSignupUserRepository) FindMany(request *api.Request) (*user.Users, 
 }
 func (m *mockSignupUserRepository) Update(u *user.User) error         { return nil }
 func (m *mockSignupUserRepository) UpdatePassword(u *user.User) error { return nil }
+func (m *mockSignupUserRepository) Delete(u *user.User) error         { return nil }
 
 type mockSignupInvitationRepository struct {
 	invitations map[uuid.UUID]*invitation.Invitation
@@ -66,6 +67,19 @@ func (m *mockSignupInvitationRepository) Find(id uuid.UUID) (*invitation.Invitat
 		return nil, errors.New("invitation not found")
 	}
 	return inv, nil
+}
+
+func (m *mockSignupInvitationRepository) FindActiveByEmail(email string) (*invitation.Invitation, error) {
+	return nil, errors.New("invitation not found")
+}
+
+func (m *mockSignupInvitationRepository) FindMany(request *api.Request, status string) (*invitation.Invitations, int, error) {
+	empty := invitation.Invitations{}
+	return &empty, 0, nil
+}
+
+func (m *mockSignupInvitationRepository) Create(inv *invitation.Invitation) error {
+	return nil
 }
 
 func (m *mockSignupInvitationRepository) Update(inv *invitation.Invitation) error {
