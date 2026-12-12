@@ -97,7 +97,7 @@ func TestSignin(t *testing.T) {
 	now := time.Now()
 	// Fixtures matching database/fixtures.sql
 	activeUserTealc := &user.User{
-		Id:          uuid.MustParse("aff84550-b21f-11ee-8ac0-5ab75f0c1cab"),
+		ID:          uuid.MustParse("aff84550-b21f-11ee-8ac0-5ab75f0c1cab"),
 		Email:       "tealc.of.chulak@sgc.example.com",
 		Name:        "Teal'c",
 		Surname:     "Chulak",
@@ -108,7 +108,7 @@ func TestSignin(t *testing.T) {
 	}
 
 	unconfirmedUserCameron := &user.User{
-		Id:          uuid.MustParse("c0f8c245-1b3d-4d5f-9234-8c7d6e5f4a3b"),
+		ID:          uuid.MustParse("c0f8c245-1b3d-4d5f-9234-8c7d6e5f4a3b"),
 		Email:       "cameron.mitchell@sgc.example.com",
 		Name:        "Cameron",
 		Surname:     "Mitchell",

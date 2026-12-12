@@ -65,7 +65,7 @@ func (h *Auth) reset(c *echo.Context) error {
 	}
 
 	// retrieve the user attempting to reset password
-	user, err := h.user.repository.Find(entity.UserId)
+	user, err := h.user.repository.Find(entity.UserID)
 	if err != nil {
 		h.auditlog.Warn("password reset error: user not found", "error", err.Error(), "token", request.Token)
 		return c.JSON(http.StatusUnauthorized, api.Errors(credentialError, err.Error()))
@@ -90,6 +90,6 @@ func (h *Auth) reset(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, api.Errors(internalError, err.Error()))
 	}
 
-	h.auditlog.Info("password reset successful", "user_id", user.Id)
+	h.auditlog.Info("password reset successful", "user_id", user.ID)
 	return c.JSON(http.StatusOK, api.Success(user, api.CreateRequest(c)))
 }

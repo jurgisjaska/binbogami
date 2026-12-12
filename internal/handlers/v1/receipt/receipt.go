@@ -2,11 +2,14 @@ package receipt
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,6 +59,7 @@ func (h *Receipt) initialize() *Receipt {
 
 	h.echo.GET("/receipts", h.index)
 	h.echo.GET("/receipts/:id", h.show)
+	h.echo.GET("/receipts/:id/file", h.file)
 	h.echo.POST("/receipts", h.create)
 	h.echo.DELETE("/receipts/:id", h.destroy)
 
@@ -88,6 +92,67 @@ func (h *Receipt) show(c *echo.Context) error {
 	}
 
 	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
+}
+
+// file streams the stored receipt image or PDF directly from object storage.
+// Pass ?download=true (or ?download=1) to return Content-Disposition: attachment instead of inline.
+func (h *Receipt) file(c *echo.Context) error {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		h.auditlog.Warn("receipt file error: incorrect receipt", "error", err.Error())
+		return c.JSON(http.StatusBadRequest, api.Error("incorrect receipt"))
+	}
+
+	if h.storage == nil {
+		h.auditlog.Error("receipt file error: storage not configured", "receipt_id", id)
+		return c.JSON(http.StatusInternalServerError, api.Error("failed to retrieve receipt file"))
+	}
+
+	entity, err := h.repository.Find(id)
+	if err != nil {
+		h.auditlog.Warn("receipt file error: receipt not found", "error", err.Error(), "receipt_id", id)
+		return c.JSON(http.StatusNotFound, api.Error("receipt not found"))
+	}
+
+	obj, err := h.storage.Open(c.Request().Context(), entity.FilePath)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			h.auditlog.Warn("receipt file error: stored object not found", "receipt_id", id, "file_path", entity.FilePath)
+			return c.JSON(http.StatusNotFound, api.Error("receipt file not found"))
+		}
+		h.auditlog.Error("receipt file error: failed to open stored object", "error", err.Error(), "receipt_id", id, "file_path", entity.FilePath)
+		return c.JSON(http.StatusInternalServerError, api.Error("failed to retrieve receipt file"))
+	}
+	defer func() { _ = obj.Body.Close() }()
+
+	contentType := entity.MimeType
+	if contentType == "" {
+		contentType = obj.ContentType
+	}
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+
+	disposition := "inline"
+	if isDownloadRequested(c.QueryParam("download")) {
+		disposition = "attachment"
+	}
+
+	fileName := sanitizeFileName(entity.FileName, entity.ID.String())
+	header := c.Response().Header()
+	header.Set(echo.HeaderContentDisposition, mime.FormatMediaType(disposition, map[string]string{"filename": fileName}))
+	header.Set(echo.HeaderXContentTypeOptions, "nosniff")
+	header.Set(echo.HeaderCacheControl, "private, max-age=3600")
+	if obj.ContentLength > 0 {
+		header.Set(echo.HeaderContentLength, strconv.FormatInt(obj.ContentLength, 10))
+	}
+
+	return c.Stream(http.StatusOK, contentType, obj.Body)
+}
+
+func isDownloadRequested(raw string) bool {
+	val := strings.ToLower(strings.TrimSpace(raw))
+	return val == "true" || val == "1"
 }
 
 // create accepts a multipart receipt image or PDF upload, stores it in S3-compatible storage,
@@ -164,14 +229,14 @@ func (h *Receipt) create(c *echo.Context) error {
 	}
 
 	entity := &receiptdb.Receipt{
-		Id:        id,
-		FilePath:  storedPath,
-		FileName:  fileName,
-		MimeType:  mimeType,
-		Processor: processor,
-		Status:    receiptdb.StatusPending,
-		CreatedBy: userID,
-		CreatedAt: now,
+		ID:          id,
+		FilePath:    storedPath,
+		FileName:    fileName,
+		MimeType:    mimeType,
+		Processor:   processor,
+		Status:      receiptdb.StatusPending,
+		CreatedByID: userID,
+		CreatedAt:   now,
 	}
 
 	if err := h.repository.Create(entity); err != nil {
@@ -185,22 +250,22 @@ func (h *Receipt) create(c *echo.Context) error {
 	var enqueueErr error
 	switch processor {
 	case queue.TypeAI:
-		enqueueErr = h.enqueuer.EnqueueAI(ctx, entity.Id)
+		enqueueErr = h.enqueuer.EnqueueAI(ctx, entity.ID)
 	default:
-		enqueueErr = h.enqueuer.EnqueueOCR(ctx, entity.Id)
+		enqueueErr = h.enqueuer.EnqueueOCR(ctx, entity.ID)
 	}
 	if enqueueErr != nil {
-		h.auditlog.Error("receipt create error: failed to enqueue processing task", "processor", processor, "error", enqueueErr.Error(), "receipt_id", entity.Id, "user_id", userID)
+		h.auditlog.Error("receipt create error: failed to enqueue processing task", "processor", processor, "error", enqueueErr.Error(), "receipt_id", entity.ID, "user_id", userID)
 		entity.Status = receiptdb.StatusFailed
 		entity.Error = new(enqueueErr.Error())
 		entity.UpdatedAt = new(time.Now())
 		if updateErr := h.repository.Update(entity); updateErr != nil {
-			h.auditlog.Warn("receipt create cleanup error: failed to mark receipt as failed", "error", updateErr.Error(), "receipt_id", entity.Id)
+			h.auditlog.Warn("receipt create cleanup error: failed to mark receipt as failed", "error", updateErr.Error(), "receipt_id", entity.ID)
 		}
 		return c.JSON(http.StatusInternalServerError, api.Error("failed to enqueue receipt processing"))
 	}
 
-	h.auditlog.Info("receipt uploaded", "receipt_id", entity.Id, "file_path", entity.FilePath, "mime_type", entity.MimeType, "processor", processor, "user_id", userID)
+	h.auditlog.Info("receipt uploaded", "receipt_id", entity.ID, "file_path", entity.FilePath, "mime_type", entity.MimeType, "processor", processor, "user_id", userID)
 	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
 }
 
@@ -224,7 +289,7 @@ func (h *Receipt) destroy(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, api.Error("failed to delete receipt"))
 	}
 
-	h.auditlog.Info("receipt deleted", "receipt_id", entity.Id)
+	h.auditlog.Info("receipt deleted", "receipt_id", entity.ID)
 	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
 }
 

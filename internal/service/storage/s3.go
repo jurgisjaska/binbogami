@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 	"github.com/jurgisjaska/binbogami/internal"
 )
 
@@ -19,11 +21,22 @@ const (
 	defaultBucket = "receipts"
 )
 
+// ErrNotFound is returned when a requested object does not exist in storage.
+var ErrNotFound = errors.New("storage object not found")
+
 type (
+	// Object holds a streamed object body and its metadata from storage.
+	Object struct {
+		Body          io.ReadCloser
+		ContentType   string
+		ContentLength int64
+	}
+
 	// Storage defines object storage operations for uploaded files.
 	Storage interface {
 		Upload(ctx context.Context, key string, body io.Reader, contentType string) (string, error)
 		Download(ctx context.Context, key string) ([]byte, error)
+		Open(ctx context.Context, key string) (*Object, error)
 		Delete(ctx context.Context, key string) error
 	}
 
@@ -97,8 +110,9 @@ func (s *S3) Upload(ctx context.Context, key string, body io.Reader, contentType
 	return key, nil
 }
 
-// Download retrieves the object identified by key from the configured bucket.
-func (s *S3) Download(ctx context.Context, key string) ([]byte, error) {
+// Open streams the object identified by key from the configured bucket.
+// Callers are responsible for closing Object.Body.
+func (s *S3) Open(ctx context.Context, key string) (*Object, error) {
 	if key == "" {
 		return nil, errors.New("storage object key is required")
 	}
@@ -108,12 +122,35 @@ func (s *S3) Download(ctx context.Context, key string) ([]byte, error) {
 		Key:    aws.String(key),
 	})
 	if err != nil {
-		s.auditlog.Error("storage download error", "bucket", s.bucket, "key", key, "error", err.Error())
+		if isNotFoundError(err) {
+			s.auditlog.Warn("storage object not found", "bucket", s.bucket, "key", key)
+			return nil, fmt.Errorf("%w: %w", ErrNotFound, err)
+		}
+		s.auditlog.Error("storage open error", "bucket", s.bucket, "key", key, "error", err.Error())
 		return nil, err
 	}
-	defer func() { _ = out.Body.Close() }()
 
-	data, err := io.ReadAll(out.Body)
+	var contentLength int64
+	if out.ContentLength != nil {
+		contentLength = *out.ContentLength
+	}
+
+	return &Object{
+		Body:          out.Body,
+		ContentType:   aws.ToString(out.ContentType),
+		ContentLength: contentLength,
+	}, nil
+}
+
+// Download retrieves the object identified by key from the configured bucket.
+func (s *S3) Download(ctx context.Context, key string) ([]byte, error) {
+	obj, err := s.Open(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = obj.Body.Close() }()
+
+	data, err := io.ReadAll(obj.Body)
 	if err != nil {
 		s.auditlog.Error("storage download read error", "bucket", s.bucket, "key", key, "error", err.Error())
 		return nil, err
@@ -121,6 +158,23 @@ func (s *S3) Download(ctx context.Context, key string) ([]byte, error) {
 
 	s.auditlog.Info("storage object downloaded", "bucket", s.bucket, "key", key, "bytes", len(data))
 	return data, nil
+}
+
+func isNotFoundError(err error) bool {
+	var noSuchKey *types.NoSuchKey
+	if errors.As(err, &noSuchKey) {
+		return true
+	}
+	var notFound *types.NotFound
+	if errors.As(err, &notFound) {
+		return true
+	}
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) && (apiErr.ErrorCode() == "NoSuchKey" || apiErr.ErrorCode() == "NotFound") {
+		return true
+	}
+	var respErr interface{ HTTPStatusCode() int }
+	return errors.As(err, &respErr) && respErr.HTTPStatusCode() == http.StatusNotFound
 }
 
 // Delete removes the object identified by key from the configured bucket.

@@ -1,6 +1,7 @@
 package extraction
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jurgisjaska/binbogami/internal/api"
 	receiptdb "github.com/jurgisjaska/binbogami/internal/database/receipt"
+	"github.com/jurgisjaska/binbogami/internal/service/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -42,7 +44,7 @@ func (m *mockReceiptRepo) Create(r *receiptdb.Receipt) error {
 		m.receipts = map[uuid.UUID]*receiptdb.Receipt{}
 	}
 	copyEntity := *r
-	m.receipts[r.Id] = &copyEntity
+	m.receipts[r.ID] = &copyEntity
 	return nil
 }
 
@@ -53,7 +55,7 @@ func (m *mockReceiptRepo) Update(r *receiptdb.Receipt) error {
 	copyEntity := *r
 	m.updates = append(m.updates, copyEntity)
 	if m.receipts != nil {
-		m.receipts[r.Id] = &copyEntity
+		m.receipts[r.ID] = &copyEntity
 	}
 	return nil
 }
@@ -74,6 +76,17 @@ func (m *mockStorage) Download(_ context.Context, key string) ([]byte, error) {
 		return nil, m.downloadErr
 	}
 	return m.data, nil
+}
+
+func (m *mockStorage) Open(_ context.Context, key string) (*storage.Object, error) {
+	m.lastKey = key
+	if m.downloadErr != nil {
+		return nil, m.downloadErr
+	}
+	return &storage.Object{
+		Body:          io.NopCloser(bytes.NewReader(m.data)),
+		ContentLength: int64(len(m.data)),
+	}, nil
 }
 
 func (m *mockStorage) Delete(_ context.Context, _ string) error {
@@ -120,7 +133,7 @@ func TestServiceProcess(t *testing.T) {
 			repo: &mockReceiptRepo{
 				receipts: map[uuid.UUID]*receiptdb.Receipt{
 					ocrReceiptID: {
-						Id:        ocrReceiptID,
+						ID:        ocrReceiptID,
 						FilePath:  "receipts/2026/03/kgg6_dialer_parts_invoice.png",
 						FileName:  "kgg6_dialer_parts_invoice.png",
 						MimeType:  "image/png",
@@ -156,7 +169,7 @@ func TestServiceProcess(t *testing.T) {
 			repo: &mockReceiptRepo{
 				receipts: map[uuid.UUID]*receiptdb.Receipt{
 					aiReceiptID: {
-						Id:        aiReceiptID,
+						ID:        aiReceiptID,
 						FilePath:  "receipts/2026/03/iris_blade_second_replacement.pdf",
 						FileName:  "iris_blade_second_replacement.pdf",
 						MimeType:  "application/pdf",
@@ -208,7 +221,7 @@ func TestServiceProcess(t *testing.T) {
 			repo: &mockReceiptRepo{
 				receipts: map[uuid.UUID]*receiptdb.Receipt{
 					aiReceiptID: {
-						Id:        aiReceiptID,
+						ID:        aiReceiptID,
 						FilePath:  "receipts/2026/03/iris_blade_second_replacement.pdf",
 						MimeType:  "application/pdf",
 						Processor: receiptdb.ProcessorAI,
@@ -233,7 +246,7 @@ func TestServiceProcess(t *testing.T) {
 			repo: &mockReceiptRepo{
 				receipts: map[uuid.UUID]*receiptdb.Receipt{
 					ocrReceiptID: {
-						Id:       ocrReceiptID,
+						ID:       ocrReceiptID,
 						FilePath: "receipts/2026/03/missing.png",
 						MimeType: "image/png",
 						Status:   receiptdb.StatusPending,
@@ -259,7 +272,7 @@ func TestServiceProcess(t *testing.T) {
 			repo: &mockReceiptRepo{
 				receipts: map[uuid.UUID]*receiptdb.Receipt{
 					aiReceiptID: {
-						Id:        aiReceiptID,
+						ID:        aiReceiptID,
 						FilePath:  "receipts/2026/03/corrupt.pdf",
 						MimeType:  "application/pdf",
 						Processor: receiptdb.ProcessorAI,

@@ -29,15 +29,15 @@ type (
 	}
 
 	Entry struct {
-		Id          uuid.UUID `db:"id" json:"id"`
+		ID          uuid.UUID `db:"id" json:"id"`
 		Amount      float64   `db:"amount" json:"amount"`
 		Description *string   `db:"description" json:"description"`
 
-		BookId      uuid.UUID          `db:"book_id" json:"-"`
+		BookID      uuid.UUID          `db:"book_id" json:"-"`
 		Book        *book.Book         `db:"book" json:"book"`
-		CategoryId  uuid.UUID          `db:"category_id" json:"-"`
+		CategoryID  uuid.UUID          `db:"category_id" json:"-"`
 		Category    *category.Category `db:"category" json:"category"`
-		LocationId  uuid.UUID          `db:"location_id" json:"-"`
+		LocationID  uuid.UUID          `db:"location_id" json:"-"`
 		Location    *location.Location `db:"location" json:"location"`
 		CreatedByID *uuid.UUID         `db:"created_by" json:"-"`
 		CreatedBy   *user.User         `db:"created_by_user" json:"created_by"`
@@ -142,17 +142,17 @@ func (r *Repository) FindMany(request *api.Request, filter *database.Filter) (*E
 }
 
 func (r *Repository) FindManyByBook(id uuid.UUID, request *api.Request) (*Entries, int, error) {
-	f := database.Filter{Field: "e.book_id", Id: id}
+	f := database.Filter{Field: "e.book_id", ID: id}
 	return r.FindMany(request, &f)
 }
 
 func (r *Repository) FindManyByCategory(id uuid.UUID, request *api.Request) (*Entries, int, error) {
-	f := database.Filter{Field: "e.category_id", Id: id}
+	f := database.Filter{Field: "e.category_id", ID: id}
 	return r.FindMany(request, &f)
 }
 
 func (r *Repository) FindManyByLocation(id uuid.UUID, request *api.Request) (*Entries, int, error) {
-	f := database.Filter{Field: "e.location_id", Id: id}
+	f := database.Filter{Field: "e.location_id", ID: id}
 	return r.FindMany(request, &f)
 }
 
@@ -163,12 +163,12 @@ func (r *Repository) Create(e *models.Entry) (*Entry, error) {
 	}
 
 	entity := &Entry{
-		Id:          id,
+		ID:          id,
 		Amount:      e.Amount,
 		Description: e.Description,
-		BookId:      e.BookId,
-		CategoryId:  e.CategoryId,
-		LocationId:  e.LocationId,
+		BookID:      e.BookID,
+		CategoryID:  e.CategoryID,
+		LocationID:  e.LocationID,
 		CreatedByID: e.CreatedBy,
 		CreatedAt:   time.Now(),
 	}

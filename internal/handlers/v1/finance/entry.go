@@ -98,23 +98,23 @@ func (h *Entry) create(c *echo.Context) error {
 	}
 	request.CreatedBy = &userID
 
-	bookEntity, err := h.bookRepository.Find(request.BookId)
+	bookEntity, err := h.bookRepository.Find(request.BookID)
 	if err != nil {
-		h.auditlog.Warn("entry create error: book not found", "error", err.Error(), "book_id", request.BookId)
+		h.auditlog.Warn("entry create error: book not found", "error", err.Error(), "book_id", request.BookID)
 		return c.JSON(http.StatusUnprocessableEntity, api.Error("book not found"))
 	}
 	if bookEntity.ClosedAt != nil {
-		h.auditlog.Warn("entry create error: book is closed", "book_id", request.BookId)
+		h.auditlog.Warn("entry create error: book is closed", "book_id", request.BookID)
 		return c.JSON(http.StatusUnprocessableEntity, api.Error("book is closed"))
 	}
 
-	if _, err := h.categoryRepository.Find(request.CategoryId); err != nil {
-		h.auditlog.Warn("entry create error: category not found", "error", err.Error(), "category_id", request.CategoryId)
+	if _, err := h.categoryRepository.Find(request.CategoryID); err != nil {
+		h.auditlog.Warn("entry create error: category not found", "error", err.Error(), "category_id", request.CategoryID)
 		return c.JSON(http.StatusUnprocessableEntity, api.Error("category not found"))
 	}
 
-	if _, err := h.locationRepository.Find(request.LocationId); err != nil {
-		h.auditlog.Warn("entry create error: location not found", "error", err.Error(), "location_id", request.LocationId)
+	if _, err := h.locationRepository.Find(request.LocationID); err != nil {
+		h.auditlog.Warn("entry create error: location not found", "error", err.Error(), "location_id", request.LocationID)
 		return c.JSON(http.StatusUnprocessableEntity, api.Error("location not found"))
 	}
 
@@ -124,7 +124,7 @@ func (h *Entry) create(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, api.Error("failed to create entry"))
 	}
 
-	h.auditlog.Info("entry created", "entry_id", entity.Id, "user_id", userID)
+	h.auditlog.Info("entry created", "entry_id", entity.ID, "user_id", userID)
 	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
 }
 
@@ -153,56 +153,56 @@ func (h *Entry) update(c *echo.Context) error {
 		return c.JSON(http.StatusNotFound, api.Error("entry not found"))
 	}
 
-	currentBook, err := h.bookRepository.Find(entity.BookId)
+	currentBook, err := h.bookRepository.Find(entity.BookID)
 	if err != nil {
-		h.auditlog.Warn("entry update error: book not found", "error", err.Error(), "entry_id", id, "book_id", entity.BookId)
+		h.auditlog.Warn("entry update error: book not found", "error", err.Error(), "entry_id", id, "book_id", entity.BookID)
 		return c.JSON(http.StatusUnprocessableEntity, api.Error("book not found"))
 	}
 	if currentBook.ClosedAt != nil {
-		h.auditlog.Warn("entry update error: book is closed", "entry_id", id, "book_id", entity.BookId)
+		h.auditlog.Warn("entry update error: book is closed", "entry_id", id, "book_id", entity.BookID)
 		return c.JSON(http.StatusUnprocessableEntity, api.Error("book is closed"))
 	}
 
 	bookEntity := currentBook
-	if request.BookId != entity.BookId {
-		targetBook, err := h.bookRepository.Find(request.BookId)
+	if request.BookID != entity.BookID {
+		targetBook, err := h.bookRepository.Find(request.BookID)
 		if err != nil {
-			h.auditlog.Warn("entry update error: target book not found", "error", err.Error(), "entry_id", id, "book_id", request.BookId)
+			h.auditlog.Warn("entry update error: target book not found", "error", err.Error(), "entry_id", id, "book_id", request.BookID)
 			return c.JSON(http.StatusUnprocessableEntity, api.Error("book not found"))
 		}
 		if targetBook.ClosedAt != nil {
-			h.auditlog.Warn("entry update error: target book is closed", "entry_id", id, "book_id", request.BookId)
+			h.auditlog.Warn("entry update error: target book is closed", "entry_id", id, "book_id", request.BookID)
 			return c.JSON(http.StatusUnprocessableEntity, api.Error("book is closed"))
 		}
 		bookEntity = targetBook
 	}
 
-	categoryEntity, err := h.categoryRepository.Find(request.CategoryId)
+	categoryEntity, err := h.categoryRepository.Find(request.CategoryID)
 	if err != nil {
-		h.auditlog.Warn("entry update error: category not found", "error", err.Error(), "entry_id", id, "category_id", request.CategoryId)
+		h.auditlog.Warn("entry update error: category not found", "error", err.Error(), "entry_id", id, "category_id", request.CategoryID)
 		return c.JSON(http.StatusUnprocessableEntity, api.Error("category not found"))
 	}
 
-	locationEntity, err := h.locationRepository.Find(request.LocationId)
+	locationEntity, err := h.locationRepository.Find(request.LocationID)
 	if err != nil {
-		h.auditlog.Warn("entry update error: location not found", "error", err.Error(), "entry_id", id, "location_id", request.LocationId)
+		h.auditlog.Warn("entry update error: location not found", "error", err.Error(), "entry_id", id, "location_id", request.LocationID)
 		return c.JSON(http.StatusUnprocessableEntity, api.Error("location not found"))
 	}
 
 	entity.Amount = request.Amount
 	entity.Description = request.Description
-	entity.BookId = request.BookId
+	entity.BookID = request.BookID
 	entity.Book = &book.Book{
-		Id:          bookEntity.Id,
+		ID:          bookEntity.ID,
 		Name:        bookEntity.Name,
 		Description: bookEntity.Description,
 		CreatedAt:   bookEntity.CreatedAt,
 		UpdatedAt:   bookEntity.UpdatedAt,
 		ClosedAt:    bookEntity.ClosedAt,
 	}
-	entity.CategoryId = request.CategoryId
+	entity.CategoryID = request.CategoryID
 	entity.Category = &category.Category{
-		Id:          categoryEntity.Id,
+		ID:          categoryEntity.ID,
 		Name:        categoryEntity.Name,
 		Description: categoryEntity.Description,
 		Color:       categoryEntity.Color,
@@ -210,9 +210,9 @@ func (h *Entry) update(c *echo.Context) error {
 		CreatedAt:   categoryEntity.CreatedAt,
 		UpdatedAt:   categoryEntity.UpdatedAt,
 	}
-	entity.LocationId = request.LocationId
+	entity.LocationID = request.LocationID
 	entity.Location = &location.Location{
-		Id:          locationEntity.Id,
+		ID:          locationEntity.ID,
 		Name:        locationEntity.Name,
 		Description: locationEntity.Description,
 		Address:     locationEntity.Address,
@@ -226,7 +226,7 @@ func (h *Entry) update(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, api.Error("failed to update entry"))
 	}
 
-	h.auditlog.Info("entry updated", "entry_id", entity.Id)
+	h.auditlog.Info("entry updated", "entry_id", entity.ID)
 	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
 }
 
@@ -244,13 +244,13 @@ func (h *Entry) destroy(c *echo.Context) error {
 		return c.JSON(http.StatusNotFound, api.Error("entry not found"))
 	}
 
-	bookEntity, err := h.bookRepository.Find(entity.BookId)
+	bookEntity, err := h.bookRepository.Find(entity.BookID)
 	if err != nil {
-		h.auditlog.Warn("entry destroy error: book not found", "error", err.Error(), "entry_id", id, "book_id", entity.BookId)
+		h.auditlog.Warn("entry destroy error: book not found", "error", err.Error(), "entry_id", id, "book_id", entity.BookID)
 		return c.JSON(http.StatusUnprocessableEntity, api.Error("book not found"))
 	}
 	if bookEntity.ClosedAt != nil {
-		h.auditlog.Warn("entry destroy error: book is closed", "entry_id", id, "book_id", entity.BookId)
+		h.auditlog.Warn("entry destroy error: book is closed", "entry_id", id, "book_id", entity.BookID)
 		return c.JSON(http.StatusUnprocessableEntity, api.Error("book is closed"))
 	}
 
@@ -260,7 +260,7 @@ func (h *Entry) destroy(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, api.Error("failed to delete entry"))
 	}
 
-	h.auditlog.Info("entry deleted", "entry_id", entity.Id)
+	h.auditlog.Info("entry deleted", "entry_id", entity.ID)
 	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
 }
 

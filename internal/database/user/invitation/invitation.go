@@ -13,14 +13,14 @@ const (
 
 type (
 	// Invitation defines an entity of every invitation to join send out by the email.
-	// Id is used as a unique key to ensure the invitation can only be used once.
+	// ID is used as a unique key to ensure the invitation can only be used once.
 	// ExpiredAt defined the invitation expiration. Every invitation should be valid for 24 hours.
 	Invitation struct {
-		Id        *uuid.UUID `json:"id"`
+		ID        *uuid.UUID `json:"id"`
 		Email     string     `json:"email"`
 		Role      *int       `json:"role"`
 		CreatedBy *uuid.UUID `db:"created_by" json:"created_by"`
-		UserId    *uuid.UUID `db:"user_id" json:"user_id"`
+		UserID    *uuid.UUID `db:"user_id" json:"user_id"`
 
 		CreatedAt time.Time  `db:"created_at" json:"created_at"`
 		OpenedAt  *time.Time `db:"opened_at" json:"opened_at"`

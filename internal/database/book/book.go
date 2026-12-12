@@ -29,7 +29,7 @@ type (
 	}
 
 	Book struct {
-		Id          uuid.UUID `db:"id" json:"id"`
+		ID          uuid.UUID `db:"id" json:"id"`
 		Name        string    `db:"name" json:"name"`
 		Description *string   `db:"description" json:"description"`
 
@@ -182,7 +182,7 @@ func (r *Repository) Create(b *models.Book) (*Book, error) {
 	}
 
 	book := &Book{
-		Id:          id,
+		ID:          id,
 		Name:        b.Name,
 		Description: b.Description,
 		CreatedByID: b.CreatedBy,

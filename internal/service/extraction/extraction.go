@@ -111,7 +111,7 @@ func (s *Service) failReceipt(entity *receiptdb.Receipt, processor string, cause
 	entity.ProcessedAt = &failedAt
 	entity.UpdatedAt = &failedAt
 	if updateErr := s.receipts.Update(entity); updateErr != nil {
-		s.auditlog.Warn("extraction error: failed to mark receipt failed", "processor", processor, "receipt_id", entity.Id, "error", updateErr.Error())
+		s.auditlog.Warn("extraction error: failed to mark receipt failed", "processor", processor, "receipt_id", entity.ID, "error", updateErr.Error())
 	}
 }
 

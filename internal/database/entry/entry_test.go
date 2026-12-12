@@ -145,13 +145,13 @@ func TestEntryStruct(t *testing.T) {
 	position := "Major"
 
 	bk := &book.Book{
-		Id:          bookID,
+		ID:          bookID,
 		Name:        "Year 2026",
 		Description: &bookDesc,
 		CreatedAt:   now,
 	}
 	cat := &category.Category{
-		Id:          catID,
+		ID:          catID,
 		Name:        "Artifact Research",
 		Description: &catDesc,
 		Color:       &catColor,
@@ -159,14 +159,14 @@ func TestEntryStruct(t *testing.T) {
 		CreatedAt:   now,
 	}
 	loc := &location.Location{
-		Id:          locID,
+		ID:          locID,
 		Name:        "Gate Room (Sub-Level 28)",
 		Description: &locDesc,
 		Address:     &locAddr,
 		CreatedAt:   now,
 	}
 	creator := &user.User{
-		Id:        carterID,
+		ID:        carterID,
 		Email:     "samantha.carter@sgc.example.com",
 		Name:      "Samantha",
 		Surname:   "Carter",
@@ -184,14 +184,14 @@ func TestEntryStruct(t *testing.T) {
 		{
 			name: "Entry with description and hydrated book, category, location, and creator",
 			entry: &Entry{
-				Id:          id,
+				ID:          id,
 				Amount:      9600.42,
 				Description: &desc,
-				BookId:      bookID,
+				BookID:      bookID,
 				Book:        bk,
-				CategoryId:  catID,
+				CategoryID:  catID,
 				Category:    cat,
-				LocationId:  locID,
+				LocationID:  locID,
 				Location:    loc,
 				CreatedByID: &carterID,
 				CreatedBy:   creator,
@@ -203,14 +203,14 @@ func TestEntryStruct(t *testing.T) {
 		{
 			name: "Entry without optional description",
 			entry: &Entry{
-				Id:          id,
+				ID:          id,
 				Amount:      -3128.02,
 				Description: nil,
-				BookId:      bookID,
+				BookID:      bookID,
 				Book:        bk,
-				CategoryId:  catID,
+				CategoryID:  catID,
 				Category:    cat,
-				LocationId:  locID,
+				LocationID:  locID,
 				Location:    loc,
 				CreatedByID: &carterID,
 				CreatedBy:   creator,
@@ -223,12 +223,12 @@ func TestEntryStruct(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.NotNil(t, tt.entry.Id)
-			assert.Equal(t, bookID, tt.entry.BookId)
+			assert.NotNil(t, tt.entry.ID)
+			assert.Equal(t, bookID, tt.entry.BookID)
 			assert.Equal(t, bk, tt.entry.Book)
-			assert.Equal(t, catID, tt.entry.CategoryId)
+			assert.Equal(t, catID, tt.entry.CategoryID)
 			assert.Equal(t, cat, tt.entry.Category)
-			assert.Equal(t, locID, tt.entry.LocationId)
+			assert.Equal(t, locID, tt.entry.LocationID)
 			assert.Equal(t, loc, tt.entry.Location)
 			assert.Equal(t, &carterID, tt.entry.CreatedByID)
 			assert.Equal(t, creator, tt.entry.CreatedBy)
@@ -336,23 +336,23 @@ func TestRepositoryFind(t *testing.T) {
 
 	require.NoError(t, err)
 	require.NotNil(t, entity)
-	assert.Equal(t, entryID, entity.Id)
+	assert.Equal(t, entryID, entity.ID)
 	assert.Equal(t, 9600.42, entity.Amount)
-	assert.Equal(t, bookID, entity.BookId)
+	assert.Equal(t, bookID, entity.BookID)
 	require.NotNil(t, entity.Book)
-	assert.Equal(t, bookID, entity.Book.Id)
+	assert.Equal(t, bookID, entity.Book.ID)
 	assert.Equal(t, "Year 2026", entity.Book.Name)
 	assert.Nil(t, entity.Book.CreatedBy)
-	assert.Equal(t, catID, entity.CategoryId)
+	assert.Equal(t, catID, entity.CategoryID)
 	require.NotNil(t, entity.Category)
-	assert.Equal(t, catID, entity.Category.Id)
+	assert.Equal(t, catID, entity.Category.ID)
 	assert.Equal(t, "Artifact Research", entity.Category.Name)
 	require.NotNil(t, entity.Category.Color)
 	assert.Equal(t, "#2196F3", *entity.Category.Color)
 	assert.Nil(t, entity.Category.CreatedBy)
-	assert.Equal(t, locID, entity.LocationId)
+	assert.Equal(t, locID, entity.LocationID)
 	require.NotNil(t, entity.Location)
-	assert.Equal(t, locID, entity.Location.Id)
+	assert.Equal(t, locID, entity.Location.ID)
 	assert.Equal(t, "Gate Room (Sub-Level 28)", entity.Location.Name)
 	require.NotNil(t, entity.Location.Address)
 	assert.Equal(t, "Sub-Level 28, Cheyenne Mountain Complex, CO, USA", *entity.Location.Address)
@@ -360,7 +360,7 @@ func TestRepositoryFind(t *testing.T) {
 	require.NotNil(t, entity.CreatedByID)
 	assert.Equal(t, carterID, *entity.CreatedByID)
 	require.NotNil(t, entity.CreatedBy)
-	assert.Equal(t, carterID, entity.CreatedBy.Id)
+	assert.Equal(t, carterID, entity.CreatedBy.ID)
 	assert.Equal(t, "samantha.carter@sgc.example.com", entity.CreatedBy.Email)
 	assert.Equal(t, "Samantha", entity.CreatedBy.Name)
 	assert.Equal(t, "Carter", entity.CreatedBy.Surname)
@@ -444,7 +444,7 @@ func TestRepositoryFindMany(t *testing.T) {
 	assert.Equal(t, "Year 2026", first.Book.Name)
 	assert.Equal(t, "Artifact Research", first.Category.Name)
 	assert.Equal(t, "Gate Room (Sub-Level 28)", first.Location.Name)
-	assert.Equal(t, carterID, first.CreatedBy.Id)
+	assert.Equal(t, carterID, first.CreatedBy.ID)
 	assert.Equal(t, "Samantha", first.CreatedBy.Name)
 
 	require.NotNil(t, second.Book)
@@ -454,7 +454,7 @@ func TestRepositoryFindMany(t *testing.T) {
 	assert.Equal(t, "Year 2026", second.Book.Name)
 	assert.Equal(t, "Mess Hall Provisions", second.Category.Name)
 	assert.Equal(t, "Beta Site", second.Location.Name)
-	assert.Equal(t, tealcID, second.CreatedBy.Id)
+	assert.Equal(t, tealcID, second.CreatedBy.ID)
 	assert.Equal(t, "Teal'c", second.CreatedBy.Name)
 	assert.Nil(t, second.CreatedBy.Position)
 
@@ -569,9 +569,9 @@ func TestRepositoryCreate(t *testing.T) {
 		{
 			name: "Persists entry with all fields and hydrates category, location, and creator",
 			model: &models.Entry{
-				BookId:      bookID,
-				CategoryId:  catID,
-				LocationId:  locID,
+				BookID:      bookID,
+				CategoryID:  catID,
+				LocationID:  locID,
 				Amount:      4143.56,
 				Description: &desc,
 				CreatedBy:   &carterID,
@@ -581,9 +581,9 @@ func TestRepositoryCreate(t *testing.T) {
 		{
 			name: "Persists entry with negative amount and nil description",
 			model: &models.Entry{
-				BookId:     bookID,
-				CategoryId: catID,
-				LocationId: locID,
+				BookID:     bookID,
+				CategoryID: catID,
+				LocationID: locID,
 				Amount:     -735.99,
 				CreatedBy:  &carterID,
 			},
@@ -592,9 +592,9 @@ func TestRepositoryCreate(t *testing.T) {
 		{
 			name: "Returns database error on insert failure",
 			model: &models.Entry{
-				BookId:     bookID,
-				CategoryId: catID,
-				LocationId: locID,
+				BookID:     bookID,
+				CategoryID: catID,
+				LocationID: locID,
 				Amount:     150.00,
 				CreatedBy:  &carterID,
 			},
@@ -604,9 +604,9 @@ func TestRepositoryCreate(t *testing.T) {
 		{
 			name: "Returns database error when reload after insert fails",
 			model: &models.Entry{
-				BookId:     bookID,
-				CategoryId: catID,
-				LocationId: locID,
+				BookID:     bookID,
+				CategoryID: catID,
+				LocationID: locID,
 				Amount:     150.00,
 				CreatedBy:  &carterID,
 			},
@@ -626,11 +626,11 @@ func TestRepositoryCreate(t *testing.T) {
 						rows: [][]driver.Value{
 							{
 								hydratedID.String(), tt.model.Amount, tt.expectDesc,
-								tt.model.BookId.String(), tt.model.CategoryId.String(), tt.model.LocationId.String(),
+								tt.model.BookID.String(), tt.model.CategoryID.String(), tt.model.LocationID.String(),
 								carterID.String(), now, nil, nil,
-								tt.model.BookId.String(), "Year 2026", "The book for year of 2026", now, nil, nil,
-								tt.model.CategoryId.String(), "Artifact Research", "Tools and resources for archaeological analysis", "#2196F3", "microscope", now, nil,
-								tt.model.LocationId.String(), "Gate Room (Sub-Level 28)", "Stargate Operation Room", "Sub-Level 28, Cheyenne Mountain Complex, CO, USA", now, nil,
+								tt.model.BookID.String(), "Year 2026", "The book for year of 2026", now, nil, nil,
+								tt.model.CategoryID.String(), "Artifact Research", "Tools and resources for archaeological analysis", "#2196F3", "microscope", now, nil,
+								tt.model.LocationID.String(), "Gate Room (Sub-Level 28)", "Stargate Operation Room", "Sub-Level 28, Cheyenne Mountain Complex, CO, USA", now, nil,
 								carterID.String(), "samantha.carter@sgc.example.com", "Samantha", "Carter", "Major", int64(user.RoleAdmin),
 								now, nil,
 							},
@@ -653,29 +653,29 @@ func TestRepositoryCreate(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NotNil(t, entity)
-			assert.NotEqual(t, uuid.Nil, entity.Id)
+			assert.NotEqual(t, uuid.Nil, entity.ID)
 			assert.Equal(t, tt.model.Amount, entity.Amount)
-			assert.Equal(t, tt.model.BookId, entity.BookId)
+			assert.Equal(t, tt.model.BookID, entity.BookID)
 			require.NotNil(t, entity.Book)
 			assert.Equal(t, "Year 2026", entity.Book.Name)
-			assert.Equal(t, tt.model.CategoryId, entity.CategoryId)
+			assert.Equal(t, tt.model.CategoryID, entity.CategoryID)
 			require.NotNil(t, entity.Category)
 			assert.Equal(t, "Artifact Research", entity.Category.Name)
-			assert.Equal(t, tt.model.LocationId, entity.LocationId)
+			assert.Equal(t, tt.model.LocationID, entity.LocationID)
 			require.NotNil(t, entity.Location)
 			assert.Equal(t, "Gate Room (Sub-Level 28)", entity.Location.Name)
 			require.NotNil(t, entity.CreatedByID)
 			assert.Equal(t, carterID, *entity.CreatedByID)
 			require.NotNil(t, entity.CreatedBy)
-			assert.Equal(t, carterID, entity.CreatedBy.Id)
+			assert.Equal(t, carterID, entity.CreatedBy.ID)
 			assert.Equal(t, "samantha.carter@sgc.example.com", entity.CreatedBy.Email)
 			assert.Contains(t, conn.lastQuery, "INSERT INTO entries (id, amount, description, book_id, category_id, location_id, created_by, created_at)")
 			require.Len(t, conn.lastArgs, 8)
 			assert.Equal(t, tt.model.Amount, conn.lastArgs[1].Value)
 			assert.Equal(t, tt.expectDesc, conn.lastArgs[2].Value)
-			assert.Equal(t, tt.model.BookId.String(), conn.lastArgs[3].Value)
-			assert.Equal(t, tt.model.CategoryId.String(), conn.lastArgs[4].Value)
-			assert.Equal(t, tt.model.LocationId.String(), conn.lastArgs[5].Value)
+			assert.Equal(t, tt.model.BookID.String(), conn.lastArgs[3].Value)
+			assert.Equal(t, tt.model.CategoryID.String(), conn.lastArgs[4].Value)
+			assert.Equal(t, tt.model.LocationID.String(), conn.lastArgs[5].Value)
 			assert.Equal(t, carterID.String(), conn.lastArgs[6].Value)
 			require.Len(t, conn.queries, 1)
 			assert.Contains(t, conn.queries[0], "JOIN books AS b ON b.id = e.book_id")
@@ -704,27 +704,27 @@ func TestRepositoryUpdate(t *testing.T) {
 		{
 			name: "Updates entry fields with hydrated book, category, location, and creator",
 			entry: &Entry{
-				Id:          entryID,
+				ID:          entryID,
 				Amount:      10250.75,
 				Description: &desc,
-				BookId:      bookID,
+				BookID:      bookID,
 				Book: &book.Book{
-					Id:   bookID,
+					ID:   bookID,
 					Name: "Year 2026",
 				},
-				CategoryId: catID,
+				CategoryID: catID,
 				Category: &category.Category{
-					Id:   catID,
+					ID:   catID,
 					Name: "Artifact Research",
 				},
-				LocationId: locID,
+				LocationID: locID,
 				Location: &location.Location{
-					Id:   locID,
+					ID:   locID,
 					Name: "Gate Room (Sub-Level 28)",
 				},
 				CreatedByID: &carterID,
 				CreatedBy: &user.User{
-					Id:      carterID,
+					ID:      carterID,
 					Email:   "samantha.carter@sgc.example.com",
 					Name:    "Samantha",
 					Surname: "Carter",
@@ -735,22 +735,22 @@ func TestRepositoryUpdate(t *testing.T) {
 		{
 			name: "Soft-deletes entry via deleted_at",
 			entry: &Entry{
-				Id:         entryID,
+				ID:         entryID,
 				Amount:     9600.42,
-				BookId:     bookID,
-				CategoryId: catID,
-				LocationId: locID,
+				BookID:     bookID,
+				CategoryID: catID,
+				LocationID: locID,
 				DeletedAt:  &now,
 			},
 		},
 		{
 			name: "Returns database error on update failure",
 			entry: &Entry{
-				Id:         entryID,
+				ID:         entryID,
 				Amount:     9600.42,
-				BookId:     bookID,
-				CategoryId: catID,
-				LocationId: locID,
+				BookID:     bookID,
+				CategoryID: catID,
+				LocationID: locID,
 			},
 			execErr:   errors.New("database write error"),
 			expectErr: true,
@@ -776,9 +776,9 @@ func TestRepositoryUpdate(t *testing.T) {
 			assert.Contains(t, conn.lastQuery, "WHERE id = ? AND deleted_at IS NULL")
 			require.Len(t, conn.lastArgs, 8)
 			assert.Equal(t, tt.entry.Amount, conn.lastArgs[0].Value)
-			assert.Equal(t, tt.entry.BookId.String(), conn.lastArgs[2].Value)
-			assert.Equal(t, tt.entry.CategoryId.String(), conn.lastArgs[3].Value)
-			assert.Equal(t, tt.entry.LocationId.String(), conn.lastArgs[4].Value)
+			assert.Equal(t, tt.entry.BookID.String(), conn.lastArgs[2].Value)
+			assert.Equal(t, tt.entry.CategoryID.String(), conn.lastArgs[3].Value)
+			assert.Equal(t, tt.entry.LocationID.String(), conn.lastArgs[4].Value)
 			assert.Equal(t, entryID.String(), conn.lastArgs[7].Value)
 		})
 	}

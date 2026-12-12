@@ -19,11 +19,11 @@ func UserActive(repo user.UserRepository) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
 			claims := token.FromContext(c)
-			if claims == nil || claims.Id == nil {
+			if claims == nil || claims.ID == nil {
 				return c.JSON(http.StatusUnauthorized, api.Error("unauthorized"))
 			}
 
-			u, err := repo.Find(*claims.Id)
+			u, err := repo.Find(*claims.ID)
 			if err != nil || u == nil {
 				return c.JSON(http.StatusUnauthorized, api.Error("user not found"))
 			}

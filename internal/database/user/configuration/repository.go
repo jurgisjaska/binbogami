@@ -16,10 +16,10 @@ type ConfigurationRepository struct {
 // Upsert inserts a new configuration record into the database if it does not exist, or updates an existing record if it does.
 func (r *ConfigurationRepository) Upsert(model *um.SetConfigurationRequest) (*Configuration, error) {
 	configuration := &Configuration{
-		Id:            new(uuid.New()),
+		ID:            new(uuid.New()),
 		Configuration: model.Configuration,
 		Value:         model.Value,
-		UserId:        model.UserId,
+		UserID:        model.UserID,
 		CreatedAt:     time.Now(),
 	}
 

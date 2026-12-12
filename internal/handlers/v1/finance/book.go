@@ -94,7 +94,7 @@ func (h *Book) entries(c *echo.Context) error {
 	var entries *entry.Entries
 	var t int
 
-	entries, t, err = h.entryRepository.FindManyByBook(entity.Id, request)
+	entries, t, err = h.entryRepository.FindManyByBook(entity.ID, request)
 	if err != nil {
 		h.auditlog.Warn("book entries error: failed to find entries", "error", err.Error())
 		return c.JSON(http.StatusNotFound, api.Error(err.Error()))
@@ -134,7 +134,7 @@ func (h *Book) create(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, api.Error("failed to create book"))
 	}
 
-	h.auditlog.Info("book created", "book_id", entity.Id, "user_id", userID)
+	h.auditlog.Info("book created", "book_id", entity.ID, "user_id", userID)
 	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
 }
 
@@ -163,7 +163,7 @@ func (h *Book) update(c *echo.Context) error {
 		return c.JSON(http.StatusNotFound, api.Error("book not found"))
 	}
 
-	if existing, _ := h.repository.FindByName(request.Name); existing != nil && existing.Id != entity.Id {
+	if existing, _ := h.repository.FindByName(request.Name); existing != nil && existing.ID != entity.ID {
 		h.auditlog.Warn("book update error: book already exists", "name", request.Name, "book_id", id)
 		return c.JSON(http.StatusUnprocessableEntity, api.Error("book already exists"))
 	}
@@ -177,7 +177,7 @@ func (h *Book) update(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, api.Error("failed to update book"))
 	}
 
-	h.auditlog.Info("book updated", "book_id", entity.Id)
+	h.auditlog.Info("book updated", "book_id", entity.ID)
 	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
 }
 
@@ -209,7 +209,7 @@ func (h *Book) close(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, api.Error("failed to close book"))
 	}
 
-	h.auditlog.Info("book closed", "book_id", entity.Id)
+	h.auditlog.Info("book closed", "book_id", entity.ID)
 	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
 }
 
@@ -233,7 +233,7 @@ func (h *Book) destroy(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, api.Error("failed to delete book"))
 	}
 
-	h.auditlog.Info("book deleted", "book_id", entity.Id)
+	h.auditlog.Info("book deleted", "book_id", entity.ID)
 	return c.JSON(http.StatusOK, api.Success(entity, api.CreateRequest(c)))
 }
 

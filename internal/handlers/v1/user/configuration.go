@@ -39,7 +39,7 @@ func (h *Configuration) set(c *echo.Context) error {
 	if err != nil {
 		return c.JSON(http.StatusUnauthorized, api.Error(v1.ErrorToken))
 	}
-	request.UserId = userID
+	request.UserID = userID
 
 	entity, err := h.repository.Upsert(request)
 	if err != nil {

@@ -95,7 +95,7 @@ func (m *mockLocationRepository) Create(l *models.Location) (*location.Location,
 	var createdBy *user.User
 	if l.CreatedBy != nil {
 		createdBy = &user.User{
-			Id:      *l.CreatedBy,
+			ID:      *l.CreatedBy,
 			Email:   "jack.oneil@sgc.example.com",
 			Name:    "Jack",
 			Surname: "O'Neill",
@@ -103,7 +103,7 @@ func (m *mockLocationRepository) Create(l *models.Location) (*location.Location,
 		}
 	}
 	entity := &location.Location{
-		Id:          uuid.New(),
+		ID:          uuid.New(),
 		Name:        l.Name,
 		Description: l.Description,
 		Address:     l.Address,
@@ -114,7 +114,7 @@ func (m *mockLocationRepository) Create(l *models.Location) (*location.Location,
 	if m.locations == nil {
 		m.locations = map[uuid.UUID]*location.Location{}
 	}
-	m.locations[entity.Id] = entity
+	m.locations[entity.ID] = entity
 	m.lastCreated = entity
 	return entity, nil
 }
@@ -126,7 +126,7 @@ func (m *mockLocationRepository) Update(l *location.Location) error {
 	if m.locations == nil {
 		m.locations = map[uuid.UUID]*location.Location{}
 	}
-	m.locations[l.Id] = l
+	m.locations[l.ID] = l
 	m.lastUpdated = l
 	return nil
 }
@@ -134,7 +134,7 @@ func (m *mockLocationRepository) Update(l *location.Location) error {
 func withLocationAuthUser(userID uuid.UUID) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
-			v1.SetActiveUser(c, &user.User{Id: userID})
+			v1.SetActiveUser(c, &user.User{ID: userID})
 			return next(c)
 		}
 	}
@@ -148,7 +148,7 @@ func createLocationTestFixtures() map[uuid.UUID]*location.Location {
 	jackPos := "Colonel"
 	carterPos := "Major"
 	jack := &user.User{
-		Id:        jackID,
+		ID:        jackID,
 		Email:     "jack.oneil@sgc.example.com",
 		Name:      "Jack",
 		Surname:   "O'Neill",
@@ -157,7 +157,7 @@ func createLocationTestFixtures() map[uuid.UUID]*location.Location {
 		CreatedAt: now,
 	}
 	carter := &user.User{
-		Id:        carterID,
+		ID:        carterID,
 		Email:     "samantha.carter@sgc.example.com",
 		Name:      "Samantha",
 		Surname:   "Carter",
@@ -180,7 +180,7 @@ func createLocationTestFixtures() map[uuid.UUID]*location.Location {
 
 	return map[uuid.UUID]*location.Location{
 		loc1ID: {
-			Id:          loc1ID,
+			ID:          loc1ID,
 			Name:        "Cheyenne Mountain Complex",
 			Description: &desc1,
 			Address:     &addr1,
@@ -189,7 +189,7 @@ func createLocationTestFixtures() map[uuid.UUID]*location.Location {
 			CreatedAt:   now,
 		},
 		loc2ID: {
-			Id:          loc2ID,
+			ID:          loc2ID,
 			Name:        "Gate Room (Sub-Level 28)",
 			Description: &desc2,
 			Address:     &addr2,
@@ -198,7 +198,7 @@ func createLocationTestFixtures() map[uuid.UUID]*location.Location {
 			CreatedAt:   now,
 		},
 		locDeletedID: {
-			Id:          locDeletedID,
+			ID:          locDeletedID,
 			Name:        "Decommissioned Alpha Site 1",
 			Description: &desc3,
 			Address:     &addr3,
@@ -439,7 +439,7 @@ func TestLocationCreate(t *testing.T) {
 				require.NotNil(t, repo.lastCreated.CreatedByID)
 				assert.Equal(t, jackID, *repo.lastCreated.CreatedByID)
 				require.NotNil(t, repo.lastCreated.CreatedBy)
-				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.Id)
+				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.ID)
 			},
 		},
 		{
@@ -456,7 +456,7 @@ func TestLocationCreate(t *testing.T) {
 				require.NotNil(t, repo.lastCreated.CreatedByID)
 				assert.Equal(t, jackID, *repo.lastCreated.CreatedByID)
 				require.NotNil(t, repo.lastCreated.CreatedBy)
-				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.Id)
+				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.ID)
 			},
 		},
 		{
@@ -472,7 +472,7 @@ func TestLocationCreate(t *testing.T) {
 				assert.Equal(t, jackID, *repo.lastCreated.CreatedByID)
 				assert.NotEqual(t, spoofedID, *repo.lastCreated.CreatedByID)
 				require.NotNil(t, repo.lastCreated.CreatedBy)
-				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.Id)
+				assert.Equal(t, jackID, repo.lastCreated.CreatedBy.ID)
 			},
 		},
 		{

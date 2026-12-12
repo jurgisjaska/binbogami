@@ -18,7 +18,7 @@ const (
 
 type (
 	User struct {
-		Id          uuid.UUID  `db:"id" json:"id"`
+		ID          uuid.UUID  `db:"id" json:"id"`
 		Email       string     `db:"email" json:"email"`
 		Name        string     `db:"name" json:"name"`
 		Surname     string     `db:"surname" json:"surname"`

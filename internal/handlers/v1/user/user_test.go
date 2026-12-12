@@ -121,7 +121,7 @@ func createUserTestFixtures() map[uuid.UUID]*userdb.User {
 
 	return map[uuid.UUID]*userdb.User{
 		jackID: {
-			Id:          jackID,
+			ID:          jackID,
 			Email:       "jack.oneil@sgc.example.com",
 			Name:        "Jack",
 			Surname:     "O'Neil",
@@ -134,7 +134,7 @@ func createUserTestFixtures() map[uuid.UUID]*userdb.User {
 			ConfirmedAt: &now,
 		},
 		carterID: {
-			Id:          carterID,
+			ID:          carterID,
 			Email:       "samantha.carter@sgc.example.com",
 			Name:        "Samantha",
 			Surname:     "Carter",
@@ -146,7 +146,7 @@ func createUserTestFixtures() map[uuid.UUID]*userdb.User {
 			ConfirmedAt: &now,
 		},
 		danielID: {
-			Id:          danielID,
+			ID:          danielID,
 			Email:       "daniel.jackson@sgc.example.com",
 			Name:        "Daniel",
 			Surname:     "Jackson",
@@ -157,7 +157,7 @@ func createUserTestFixtures() map[uuid.UUID]*userdb.User {
 			ConfirmedAt: &now,
 		},
 		cameronID: {
-			Id:        cameronID,
+			ID:        cameronID,
 			Email:     "cameron.mitchell@sgc.example.com",
 			Name:      "Cameron",
 			Surname:   "Mitchell",
@@ -168,7 +168,7 @@ func createUserTestFixtures() map[uuid.UUID]*userdb.User {
 			CreatedAt: now,
 		},
 		jonasID: {
-			Id:          jonasID,
+			ID:          jonasID,
 			Email:       "jonas.quinn@sgc.example.com",
 			Name:        "Jonas",
 			Surname:     "Quinn",
@@ -354,7 +354,7 @@ func TestUserMe(t *testing.T) {
 		{
 			name: "Falls back to JWT claims and repository FindActive",
 			setupAuth: func(c *echo.Context) {
-				c.Set("user", jwt.NewWithClaims(jwt.SigningMethodHS256, &token.Claims{Id: &jackID}))
+				c.Set("user", jwt.NewWithClaims(jwt.SigningMethodHS256, &token.Claims{ID: &jackID}))
 			},
 			mockRepo:       &mockUserRepository{users: fixtures},
 			expectedStatus: http.StatusOK,
@@ -378,7 +378,7 @@ func TestUserMe(t *testing.T) {
 		{
 			name: "Inactive user on JWT fallback returns 401",
 			setupAuth: func(c *echo.Context) {
-				c.Set("user", jwt.NewWithClaims(jwt.SigningMethodHS256, &token.Claims{Id: &cameronID}))
+				c.Set("user", jwt.NewWithClaims(jwt.SigningMethodHS256, &token.Claims{ID: &cameronID}))
 			},
 			mockRepo:       &mockUserRepository{users: fixtures},
 			expectedStatus: http.StatusUnauthorized,
@@ -387,7 +387,7 @@ func TestUserMe(t *testing.T) {
 		{
 			name: "Database error on JWT fallback returns 401",
 			setupAuth: func(c *echo.Context) {
-				c.Set("user", jwt.NewWithClaims(jwt.SigningMethodHS256, &token.Claims{Id: &jackID}))
+				c.Set("user", jwt.NewWithClaims(jwt.SigningMethodHS256, &token.Claims{ID: &jackID}))
 			},
 			mockRepo:       &mockUserRepository{users: fixtures, failOnFind: true},
 			expectedStatus: http.StatusUnauthorized,

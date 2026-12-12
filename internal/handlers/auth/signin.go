@@ -30,24 +30,24 @@ func (h *Auth) signin(c *echo.Context) error {
 	}
 
 	if u.ConfirmedAt == nil {
-		h.auditlog.Warn("signin error: user not confirmed", "user_id", u.Id)
+		h.auditlog.Warn("signin error: user not confirmed", "user_id", u.ID)
 		return c.JSON(http.StatusUnauthorized, api.Errors("user not confirmed", u))
 	}
 
 	password := h.buildPassword(request.Password, u.Salt)
 	if err = bcrypt.CompareHashAndPassword([]byte(u.Password), []byte(password)); err != nil {
-		h.auditlog.Warn("signin error: incorrect password", "user_id", u.Id, "error", err.Error())
+		h.auditlog.Warn("signin error: incorrect password", "user_id", u.ID, "error", err.Error())
 		return c.JSON(http.StatusUnauthorized, api.Error(err.Error()))
 	}
 
 	t, err := token.CreateToken(u, h.configuration.Secret)
 	if err != nil {
-		h.auditlog.Error("signin error: token creation error", "user_id", u.Id, "error", err.Error())
+		h.auditlog.Error("signin error: token creation error", "user_id", u.ID, "error", err.Error())
 		return c.JSON(http.StatusInternalServerError, api.Error(err.Error()))
 	}
 
 	response := auth.SigninResponse{Token: t, User: u}
-	h.auditlog.Info("signed in", "user_id", u.Id)
+	h.auditlog.Info("signed in", "user_id", u.ID)
 
 	// @todo: invalidate all password reset tokens
 
