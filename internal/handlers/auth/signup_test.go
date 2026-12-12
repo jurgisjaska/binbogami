@@ -52,6 +52,7 @@ func (m *mockSignupUserRepository) FindNotDeletedByEmail(e string) (*user.User, 
 func (m *mockSignupUserRepository) FindMany(request *api.Request) (*user.Users, int, error) {
 	return nil, 0, nil
 }
+func (m *mockSignupUserRepository) Update(u *user.User) error         { return nil }
 func (m *mockSignupUserRepository) UpdatePassword(u *user.User) error { return nil }
 
 type mockSignupInvitationRepository struct {

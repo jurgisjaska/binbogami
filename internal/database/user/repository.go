@@ -19,6 +19,7 @@ type (
 		FindByEmail(e string) (*User, error)
 		FindMany(request *api.Request) (*Users, int, error)
 		Create(u *User) error
+		Update(u *User) error
 		UpdatePassword(u *User) error
 	}
 
@@ -138,6 +139,25 @@ func (r *Repository) Create(u *User) error {
 	`
 
 	_, err := r.database.NamedExec(query, u)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// Update persists profile changes for an existing non-deleted user in the database.
+func (r *Repository) Update(u *User) error {
+	_, err := r.database.NamedExec(`
+		UPDATE users
+		SET
+			name = :name,
+			surname = :surname,
+			position = :position,
+			picture = :picture,
+			updated_at = :updated_at
+		WHERE id = :id AND deleted_at IS NULL
+	`, u)
 	if err != nil {
 		return err
 	}

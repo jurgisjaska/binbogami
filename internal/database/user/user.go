@@ -23,6 +23,7 @@ type (
 		Name        string     `db:"name" json:"name"`
 		Surname     string     `db:"surname" json:"surname"`
 		Position    *string    `db:"position" json:"position"`
+		Picture     *string    `db:"picture" json:"picture"`
 		Salt        string     `db:"salt" json:"-"`
 		Password    string     `db:"password" json:"-"`
 		Role        int        `db:"role" json:"role"`
@@ -44,6 +45,7 @@ func SelectColumns(alias, prefix string) []string {
 		"name",
 		"surname",
 		"position",
+		"picture",
 		"role",
 		"created_at",
 		"updated_at",

@@ -49,6 +49,7 @@ func (m *mockUserRepository) FindNotDeletedByEmail(email string) (*user.User, er
 }
 
 func (m *mockUserRepository) Create(u *user.User) error { return nil }
+func (m *mockUserRepository) Update(u *user.User) error { return nil }
 func (m *mockUserRepository) Find(id uuid.UUID) (*user.User, error) {
 	if m.usersByID != nil {
 		if u, ok := m.usersByID[id]; ok {

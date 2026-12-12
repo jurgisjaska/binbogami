@@ -143,6 +143,7 @@ STORAGE_ACCESS_KEY=sgc-access-key
 STORAGE_SECRET_KEY=sgc-secret-key
 STORAGE_REGION=us-east-1
 STORAGE_BUCKET=receipts
+STORAGE_USER_BUCKET=sgc-users
 GOOGLE_API_KEY=SG1-ANCIENT-GENAI-KEY
 GOOGLE_GENAI_USE_ENTERPRISE=true
 GOOGLE_CLOUD_PROJECT=stargate-command-project
@@ -177,6 +178,12 @@ GOOGLE_CLOUD_LOCATION=us-central1
 	assert.Equal(t, "sgc-secret-key", config.Storage.SecretKey)
 	assert.Equal(t, "us-east-1", config.Storage.Region)
 	assert.Equal(t, "receipts", config.Storage.Bucket)
+	assert.Equal(t, "sgc-users", config.Storage.UserBucket)
+	userStorage := config.Storage.WithBucket(config.Storage.UserBucket)
+	assert.Equal(t, "sgc-users", userStorage.Bucket)
+	assert.Equal(t, "receipts", config.Storage.Bucket)
+	assert.Equal(t, "seaweedfs", userStorage.Hostname)
+	assert.Equal(t, "users", (*Storage)(nil).WithBucket("users").Bucket)
 	require.NotNil(t, config.GenAI)
 	assert.Equal(t, "SG1-ANCIENT-GENAI-KEY", config.GenAI.APIKey)
 	assert.True(t, config.GenAI.UseEnterprise)

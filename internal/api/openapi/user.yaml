@@ -1,0 +1,578 @@
+openapi: 3.0.3
+info:
+  title: Binbogami User Service API
+  version: 1.0.0
+  description: User directory, profile inspection and self-editing, profile picture upload/streaming/deletion, and user configuration endpoints.
+servers:
+  - url: http://binbogami:8103
+    description: Local User service (default .env.example host)
+  - url: http://localhost:8103
+    description: Localhost User service
+tags:
+  - name: Users
+    description: User directory and profile retrieval
+  - name: Profile
+    description: Authenticated user's own profile and profile picture management
+  - name: Configuration
+    description: Per-user key-value configuration settings
+security:
+  - BearerAuth: []
+
+paths:
+  /v1/users:
+    get:
+      tags:
+        - Users
+      summary: List non-deleted users
+      description: |
+        Retrieves a paginated list of non-deleted user accounts (including unconfirmed accounts).
+        Supports case-insensitive substring search across `email`, full name (`name surname`), and `position`,
+        and sorting by `email`, `name`, `surname`, `position`, `role`, or `created_at`.
+      operationId: listUsers
+      parameters:
+        - $ref: './common.yaml#/components/parameters/PageParam'
+        - $ref: './common.yaml#/components/parameters/LimitParam'
+        - $ref: './common.yaml#/components/parameters/SortParam'
+        - $ref: './common.yaml#/components/parameters/OrderParam'
+        - $ref: './common.yaml#/components/parameters/SearchParam'
+      responses:
+        "200":
+          description: Paginated list of non-deleted users.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsersSuccessResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error retrieving users.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+  /v1/users/me:
+    get:
+      tags:
+        - Profile
+      summary: Get authenticated user profile
+      description: Retrieves the profile of the currently authenticated active user.
+      operationId: getCurrentUser
+      responses:
+        "200":
+          description: Authenticated user profile retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSuccessResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+    put:
+      tags:
+        - Profile
+      summary: Update authenticated user profile
+      description: |
+        Updates the currently authenticated user's `name`, `surname`, and optional `position`.
+        Leading and trailing whitespace is trimmed; omitting `position`, passing `null`, or passing a blank string clears `position`.
+        Read-only account fields such as `email` and `role` cannot be modified via this endpoint.
+      operationId: updateCurrentUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        "200":
+          description: Authenticated user profile updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSuccessResponse'
+        "400":
+          description: Malformed JSON request body.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "422":
+          description: Validation error on profile fields.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error persisting profile changes.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+  /v1/users/me/picture:
+    get:
+      tags:
+        - Profile
+      summary: Stream authenticated user profile picture
+      description: |
+        Proxies and streams the authenticated user's stored profile picture directly from object storage.
+        Returns `Content-Disposition: inline` by default, or `Content-Disposition: attachment` when `download=true` (or `download=1`) is supplied.
+      operationId: getCurrentUserPicture
+      parameters:
+        - $ref: '#/components/parameters/DownloadParam'
+      responses:
+        "200":
+          $ref: '#/components/responses/UserPictureStreamResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "404":
+          description: User has no profile picture configured or stored image object is missing.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error retrieving the profile picture from object storage.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+    post:
+      tags:
+        - Profile
+      summary: Upload or replace authenticated user profile picture
+      description: |
+        Accepts a multipart profile image (`image/jpeg`, `image/png`, `image/webp`, or `image/gif`) up to 5 MiB,
+        stores it in the dedicated `users` S3 bucket, updates the authenticated user's `picture` storage key,
+        and deletes any previously stored profile picture on a best-effort basis.
+      operationId: uploadCurrentUserPicture
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UploadPictureRequest'
+      responses:
+        "200":
+          description: Profile picture uploaded and user record updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSuccessResponse'
+        "400":
+          description: Missing or unreadable multipart `file` field.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "413":
+          description: Uploaded image exceeds the 5 MiB maximum size limit.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "422":
+          description: Empty file or unsupported image MIME type.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error during object storage upload or database update.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+    delete:
+      tags:
+        - Profile
+      summary: Delete authenticated user profile picture
+      description: |
+        Clears the authenticated user's `picture` field in the database and removes the stored image from object storage.
+      operationId: deleteCurrentUserPicture
+      responses:
+        "200":
+          description: Profile picture removed and updated user returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSuccessResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "404":
+          description: User has no profile picture configured.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error removing the profile picture.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+  /v1/users/{id}:
+    get:
+      tags:
+        - Users
+      summary: Get a user profile by ID
+      description: Retrieves a single non-deleted user account by UUID.
+      operationId: getUser
+      parameters:
+        - $ref: '#/components/parameters/UserIDParam'
+      responses:
+        "200":
+          description: User profile found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSuccessResponse'
+        "400":
+          description: Invalid user UUID format.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "404":
+          description: Non-deleted user not found.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+  /v1/users/{id}/picture:
+    get:
+      tags:
+        - Users
+      summary: Stream a user's profile picture by ID
+      description: |
+        Proxies and streams the stored profile picture for the specified non-deleted user from object storage.
+        Returns `Content-Disposition: inline` by default, or `Content-Disposition: attachment` when `download=true` (or `download=1`) is supplied.
+      operationId: getUserPicture
+      parameters:
+        - $ref: '#/components/parameters/UserIDParam'
+        - $ref: '#/components/parameters/DownloadParam'
+      responses:
+        "200":
+          $ref: '#/components/responses/UserPictureStreamResponse'
+        "400":
+          description: Invalid user UUID format.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "404":
+          description: Non-deleted user not found, user has no profile picture, or stored image object is missing.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error retrieving the profile picture from object storage.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+  /v1/users/configurations:
+    put:
+      tags:
+        - Configuration
+      summary: Upsert authenticated user configuration
+      description: Creates or updates a numeric configuration setting for the currently authenticated user.
+      operationId: setUserConfiguration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetConfigurationRequest'
+      responses:
+        "200":
+          description: User configuration upserted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigurationSuccessResponse'
+        "400":
+          description: Malformed request body, validation failure, or persistence error.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      $ref: './common.yaml#/components/securitySchemes/BearerAuth'
+
+  parameters:
+    UserIDParam:
+      name: id
+      in: path
+      required: true
+      description: User UUID.
+      schema:
+        type: string
+        format: uuid
+        example: 05e7257a-b21c-11ee-9a7a-5ab75f0c1cab
+
+    DownloadParam:
+      name: download
+      in: query
+      required: false
+      description: "When `true` (or `1`), returns `Content-Disposition: attachment` instead of `inline`."
+      schema:
+        type: boolean
+        default: false
+
+  responses:
+    UserPictureStreamResponse:
+      description: Profile picture binary content streamed from object storage.
+      headers:
+        Content-Disposition:
+          description: Inline or attachment disposition containing the user ID filename and image extension.
+          schema:
+            type: string
+            example: inline; filename=05e7257a-b21c-11ee-9a7a-5ab75f0c1cab.png
+        X-Content-Type-Options:
+          description: Prevents browser MIME-type sniffing.
+          schema:
+            type: string
+            enum:
+              - nosniff
+            example: nosniff
+        Cache-Control:
+          description: Private revalidating cache policy so updated profile pictures refresh promptly.
+          schema:
+            type: string
+            example: private, no-cache
+        Content-Length:
+          description: Size of the streamed image in bytes, when reported by storage.
+          schema:
+            type: integer
+            format: int64
+            example: 24576
+      content:
+        image/jpeg:
+          schema:
+            type: string
+            format: binary
+        image/png:
+          schema:
+            type: string
+            format: binary
+        image/webp:
+          schema:
+            type: string
+            format: binary
+        image/gif:
+          schema:
+            type: string
+            format: binary
+        application/octet-stream:
+          schema:
+            type: string
+            format: binary
+
+  schemas:
+    UpdateProfileRequest:
+      type: object
+      description: Payload for editing the authenticated user's own profile.
+      required:
+        - name
+        - surname
+      properties:
+        name:
+          type: string
+          minLength: 3
+          maxLength: 63
+          description: User's given name (trimmed before validation).
+          example: Jonathan
+        surname:
+          type: string
+          minLength: 3
+          maxLength: 63
+          description: User's family name (trimmed before validation).
+          example: O'Neill
+        position:
+          type: string
+          nullable: true
+          minLength: 3
+          maxLength: 63
+          description: Optional role title or position (trimmed; blank string or null clears the value).
+          example: Brigadier General
+
+    UploadPictureRequest:
+      type: object
+      required:
+        - file
+      properties:
+        file:
+          type: string
+          format: binary
+          description: Profile image (`image/jpeg`, `image/png`, `image/webp`, or `image/gif`), max 5 MiB.
+
+    SetConfigurationRequest:
+      type: object
+      description: Payload for upserting a user configuration key/value pair.
+      required:
+        - configuration
+        - value
+      properties:
+        configuration:
+          type: integer
+          description: Non-zero numeric configuration identifier.
+          example: 1
+        value:
+          type: string
+          minLength: 1
+          description: Configuration value string.
+          example: dark
+
+    UserConfiguration:
+      type: object
+      description: Stored user configuration entry.
+      required:
+        - id
+        - configuration
+        - value
+        - userId
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          nullable: true
+          example: 7c8f9a0b-1234-4567-8901-abcdef123456
+        configuration:
+          type: integer
+          example: 1
+        value:
+          type: string
+          example: dark
+        userId:
+          type: string
+          format: uuid
+          example: 05e7257a-b21c-11ee-9a7a-5ab75f0c1cab
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-02-05T13:12:16Z"
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+
+    ConfigurationPayload:
+      type: object
+      required:
+        - configuration
+      properties:
+        configuration:
+          $ref: '#/components/schemas/UserConfiguration'
+
+    UserSuccessResponse:
+      type: object
+      required:
+        - status
+        - data
+        - metadata
+      properties:
+        status:
+          type: string
+          enum:
+            - success
+          example: success
+        data:
+          $ref: './common.yaml#/components/schemas/User'
+        metadata:
+          $ref: './common.yaml#/components/schemas/ResponseMetadata'
+
+    UsersSuccessResponse:
+      type: object
+      required:
+        - status
+        - data
+        - metadata
+      properties:
+        status:
+          type: string
+          enum:
+            - success
+          example: success
+        data:
+          type: array
+          nullable: true
+          items:
+            $ref: './common.yaml#/components/schemas/User'
+        metadata:
+          $ref: './common.yaml#/components/schemas/ResponseMetadata'
+
+    ConfigurationSuccessResponse:
+      type: object
+      required:
+        - status
+        - data
+        - metadata
+      properties:
+        status:
+          type: string
+          enum:
+            - success
+          example: success
+        data:
+          $ref: '#/components/schemas/ConfigurationPayload'
+        metadata:
+          $ref: './common.yaml#/components/schemas/ResponseMetadata'

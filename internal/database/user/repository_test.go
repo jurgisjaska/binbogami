@@ -88,6 +88,7 @@ var userColumns = []string{
 	"name",
 	"surname",
 	"position",
+	"picture",
 	"salt",
 	"password",
 	"role",
@@ -190,6 +191,7 @@ func TestSelectColumns(t *testing.T) {
 		"u.name AS `created_by_user.name`",
 		"u.surname AS `created_by_user.surname`",
 		"u.position AS `created_by_user.position`",
+		"u.picture AS `created_by_user.picture`",
 		"u.role AS `created_by_user.role`",
 		"u.created_at AS `created_by_user.created_at`",
 		"u.updated_at AS `created_by_user.updated_at`",
@@ -219,7 +221,7 @@ func TestRepositoryFind(t *testing.T) {
 				columns: userColumns,
 				rows: [][]driver.Value{
 					{
-						jackID.String(), "jack.oneil@sgc.example.com", "Jack", "O'Neil", "Colonel",
+						jackID.String(), "jack.oneil@sgc.example.com", "Jack", "O'Neil", "Colonel", "pictures/05e7257a-b21c-11ee-9a7a-5ab75f0c1cab/avatar.png",
 						"bUcdCORadqkbqHa1", "hashed", int64(RoleOwner), now, now, now, nil,
 					},
 				},
@@ -256,6 +258,8 @@ func TestRepositoryFind(t *testing.T) {
 			assert.Equal(t, "Jack", entity.Name)
 			require.NotNil(t, entity.Position)
 			assert.Equal(t, "Colonel", *entity.Position)
+			require.NotNil(t, entity.Picture)
+			assert.Equal(t, "pictures/05e7257a-b21c-11ee-9a7a-5ab75f0c1cab/avatar.png", *entity.Picture)
 			require.Len(t, conn.queries, 1)
 			assert.Contains(t, conn.queries[0], "WHERE id = ? AND deleted_at IS NULL")
 		})
@@ -291,11 +295,11 @@ func TestRepositoryFindMany(t *testing.T) {
 					columns: userColumns,
 					rows: [][]driver.Value{
 						{
-							jackID.String(), "jack.oneil@sgc.example.com", "Jack", "O'Neil", "Colonel",
+							jackID.String(), "jack.oneil@sgc.example.com", "Jack", "O'Neil", "Colonel", nil,
 							"bUcdCORadqkbqHa1", "hashed", int64(RoleOwner), now, now, now, nil,
 						},
 						{
-							cameronID.String(), "cameron.mitchell@sgc.example.com", "Cameron", "Mitchell", "Colonel",
+							cameronID.String(), "cameron.mitchell@sgc.example.com", "Cameron", "Mitchell", "Colonel", nil,
 							"bUcdCORadqkbqHa1", "hashed", int64(RoleDefault), now, nil, nil, nil,
 						},
 					},
@@ -325,7 +329,7 @@ func TestRepositoryFindMany(t *testing.T) {
 					columns: userColumns,
 					rows: [][]driver.Value{
 						{
-							carterID.String(), "samantha.carter@sgc.example.com", "Samantha", "Carter", "Major",
+							carterID.String(), "samantha.carter@sgc.example.com", "Samantha", "Carter", "Major", nil,
 							"bUcdCORadqkbqHa1", "hashed", int64(RoleAdmin), now, now, now, nil,
 						},
 					},
@@ -429,6 +433,89 @@ func TestRepositoryFindMany(t *testing.T) {
 			assert.Len(t, conn.queryArgs[0], tt.expectArgsLen)
 			assert.Contains(t, conn.queries[1], "SELECT COUNT(id) FROM users")
 			assert.NotContains(t, conn.queries[1], "ORDER BY")
+		})
+	}
+}
+
+func TestRepositoryUpdate(t *testing.T) {
+	now := time.Date(2026, 2, 5, 13, 12, 16, 0, time.UTC)
+	position := "Brigadier General"
+	picture := "pictures/05e7257a-b21c-11ee-9a7a-5ab75f0c1cab/avatar.png"
+
+	tests := []struct {
+		name             string
+		user             *User
+		execErr          error
+		expectedPosition any
+		expectedPicture  any
+		expectErr        bool
+	}{
+		{
+			name: "Updates user profile fields including position and picture",
+			user: &User{
+				ID:        uuid.MustParse("05e7257a-b21c-11ee-9a7a-5ab75f0c1cab"),
+				Name:      "Jack",
+				Surname:   "O'Neill",
+				Position:  &position,
+				Picture:   &picture,
+				UpdatedAt: &now,
+			},
+			expectedPosition: position,
+			expectedPicture:  picture,
+		},
+		{
+			name: "Clears nullable position and picture",
+			user: &User{
+				ID:        uuid.MustParse("2b63b228-b21c-11ee-9a7a-5ab75f0c1cab"),
+				Name:      "Daniel",
+				Surname:   "Jackson",
+				Position:  nil,
+				Picture:   nil,
+				UpdatedAt: &now,
+			},
+			expectedPosition: nil,
+			expectedPicture:  nil,
+		},
+		{
+			name: "Returns database error",
+			user: &User{
+				ID:        uuid.MustParse("1adcdaf6-b21c-11ee-9a7a-5ab75f0c1cab"),
+				Name:      "Samantha",
+				Surname:   "Carter",
+				UpdatedAt: &now,
+			},
+			execErr:   errors.New("database update error"),
+			expectErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			conn := &stubConn{execErr: tt.execErr}
+			db := sqlx.NewDb(sql.OpenDB(&stubConnector{conn: conn}), "mysql")
+			t.Cleanup(func() { _ = db.Close() })
+
+			repo := CreateUser(db)
+			err := repo.Update(tt.user)
+
+			if tt.expectErr {
+				require.Error(t, err)
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Contains(t, conn.lastQuery, "UPDATE users")
+			assert.Contains(t, conn.lastQuery, "WHERE id = ? AND deleted_at IS NULL")
+			assert.NotContains(t, conn.lastQuery, "email =")
+			assert.NotContains(t, conn.lastQuery, "role =")
+			assert.NotContains(t, conn.lastQuery, "password =")
+			require.Len(t, conn.lastArgs, 6)
+			assert.Equal(t, tt.user.Name, conn.lastArgs[0].Value)
+			assert.Equal(t, tt.user.Surname, conn.lastArgs[1].Value)
+			assert.Equal(t, tt.expectedPosition, conn.lastArgs[2].Value)
+			assert.Equal(t, tt.expectedPicture, conn.lastArgs[3].Value)
+			assert.Equal(t, now, conn.lastArgs[4].Value)
+			assert.Equal(t, tt.user.ID.String(), conn.lastArgs[5].Value)
 		})
 	}
 }

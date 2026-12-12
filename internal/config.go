@@ -47,13 +47,14 @@ type (
 
 	// Storage represents the S3-compatible object storage (SeaweedFS) configuration.
 	Storage struct {
-		Scheme    string
-		Hostname  string
-		Port      int
-		AccessKey string
-		SecretKey string
-		Region    string
-		Bucket    string
+		Scheme     string
+		Hostname   string
+		Port       int
+		AccessKey  string
+		SecretKey  string
+		Region     string
+		Bucket     string
+		UserBucket string
 	}
 
 	// GenAI represents the Google GenAI configuration.
@@ -157,13 +158,14 @@ func CreateConfig() (*Config, error) {
 			Concurrency: 10,
 		},
 		Storage: &Storage{
-			Scheme:    envDefault("STORAGE_SCHEME", "http"),
-			Hostname:  os.Getenv("STORAGE_HOSTNAME"),
-			Port:      port(os.Getenv("STORAGE_PORT")),
-			AccessKey: os.Getenv("STORAGE_ACCESS_KEY"),
-			SecretKey: os.Getenv("STORAGE_SECRET_KEY"),
-			Region:    envDefault("STORAGE_REGION", "us-east-1"),
-			Bucket:    envDefault("STORAGE_BUCKET", "receipts"),
+			Scheme:     envDefault("STORAGE_SCHEME", "http"),
+			Hostname:   os.Getenv("STORAGE_HOSTNAME"),
+			Port:       port(os.Getenv("STORAGE_PORT")),
+			AccessKey:  os.Getenv("STORAGE_ACCESS_KEY"),
+			SecretKey:  os.Getenv("STORAGE_SECRET_KEY"),
+			Region:     envDefault("STORAGE_REGION", "us-east-1"),
+			Bucket:     envDefault("STORAGE_BUCKET", "receipts"),
+			UserBucket: envDefault("STORAGE_USER_BUCKET", "users"),
 		},
 		GenAI: &GenAI{
 			APIKey:        os.Getenv("GOOGLE_API_KEY"),
@@ -172,6 +174,17 @@ func CreateConfig() (*Config, error) {
 			Location:      os.Getenv("GOOGLE_CLOUD_LOCATION"),
 		},
 	}, nil
+}
+
+// WithBucket returns a shallow copy of Storage configured for the given bucket.
+func (s *Storage) WithBucket(bucket string) *Storage {
+	if s == nil {
+		return &Storage{Bucket: bucket}
+	}
+
+	cp := *s
+	cp.Bucket = bucket
+	return &cp
 }
 
 // port is a helper method that converts a string to an integer.

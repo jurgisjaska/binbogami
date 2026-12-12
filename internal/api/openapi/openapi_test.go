@@ -58,6 +58,10 @@ func TestEmbeddedSpecsValid(t *testing.T) {
 			name: "receipt service spec is valid OpenAPI 3.0.3",
 			file: string(openapi.Receipt),
 		},
+		{
+			name: "user service spec is valid OpenAPI 3.0.3",
+			file: string(openapi.User),
+		},
 	}
 
 	for _, tt := range tests {
@@ -80,6 +84,10 @@ func TestRegister(t *testing.T) {
 		{
 			name: "receipt service spec",
 			spec: openapi.Receipt,
+		},
+		{
+			name: "user service spec",
+			spec: openapi.User,
 		},
 	}
 

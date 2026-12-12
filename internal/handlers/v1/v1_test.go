@@ -30,6 +30,7 @@ func (s *stubUserRepository) FindMany(request *api.Request) (*u.Users, int, erro
 	return nil, 0, nil
 }
 func (s *stubUserRepository) Create(user *u.User) error         { return nil }
+func (s *stubUserRepository) Update(user *u.User) error         { return nil }
 func (s *stubUserRepository) UpdatePassword(user *u.User) error { return nil }
 func (s *stubUserRepository) FindActive(id uuid.UUID) (*u.User, error) {
 	s.findCalled = true
