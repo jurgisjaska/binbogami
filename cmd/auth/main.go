@@ -8,6 +8,7 @@ import (
 	"github.com/go-playground/validator/v10"
 	"github.com/jurgisjaska/binbogami/internal"
 	"github.com/jurgisjaska/binbogami/internal/api"
+	"github.com/jurgisjaska/binbogami/internal/api/openapi"
 	"github.com/jurgisjaska/binbogami/internal/handlers/auth"
 	audithandler "github.com/jurgisjaska/binbogami/internal/service/log"
 	"github.com/jurgisjaska/binbogami/internal/service/mail"
@@ -56,6 +57,11 @@ func main() {
 
 	mailer := mail.CreateMailer(config)
 	auth.CreateAuth(e, database, config, mailer, auditlog)
+
+	if err := openapi.Register(e, openapi.Auth); err != nil {
+		slog.Error("openapi registration failure", "error", err, "group", "system")
+		log.Fatalln("openapi registration failure")
+	}
 
 	if err := e.Start(fmt.Sprintf(":%d", config.Auth.Port)); err != nil {
 		e.Logger.Error("failed to start server", "error", err)
