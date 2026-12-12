@@ -288,6 +288,61 @@ paths:
               schema:
                 $ref: './common.yaml#/components/schemas/ErrorResponse'
 
+  /v1/receipts/{id}/retry:
+    post:
+      tags:
+        - Receipts
+      summary: Retry failed receipt processing
+      description: |
+        Enqueues a new OCR or AI processing task for a failed (`status: 3`) receipt
+        without modifying the originally uploaded file or stored receipt record.
+      operationId: retryReceipt
+      parameters:
+        - $ref: '#/components/parameters/ReceiptIDParam'
+        - name: processor
+          in: query
+          required: false
+          description: Optional extraction engine override (`ocr` or `ai`, case-insensitive). Defaults to the receipt's existing processor.
+          schema:
+            $ref: '#/components/schemas/ReceiptProcessor'
+      responses:
+        "200":
+          description: Failed receipt re-enqueued for processing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptSuccessResponse'
+        "400":
+          description: Invalid receipt UUID format.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "401":
+          description: Missing, invalid, or expired JWT bearer token, or inactive user.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "404":
+          description: Active receipt not found.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "422":
+          description: Receipt is not in failed status or processor override is unsupported.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+        "500":
+          description: Internal server error enqueueing the retry task.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ErrorResponse'
+
 components:
   securitySchemes:
     BearerAuth:
